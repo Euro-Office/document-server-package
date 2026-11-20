@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Renders debian/copyright and fails if upstream additional terms come back
-# or the Section 7(a) warranty term goes missing, and renders NOTICE with the
-# documentserver recipe's m4 call and fails if it lacks the ONLYOFFICE origin
-# notice for the brand, and checks the combined MODIFICATIONS.txt the
-# recipe writes and the pointers to it.
+# Renders debian/copyright and fails if the dropped logo term comes back or
+# the 9.4 additional terms (7(a) warranty, 7(b) notices, 7(e) trademarks) go
+# missing, and renders NOTICE with the documentserver recipe's m4 call and
+# fails if it lacks the ONLYOFFICE origin notice for the brand, and checks
+# the combined MODIFICATIONS.txt the recipe writes and the pointers to it.
 set -eu
 cd "$(dirname "$0")/.."
 make -B deb/build/debian/copyright
 copyright=deb/build/debian/copyright
-if grep -nE 'Product logo|7\(b\)|7\(e\)' "$copyright"; then
-  echo "::error::upstream additional terms are back in debian/copyright"
+if grep -nF 'Product logo' "$copyright"; then
+  echo "::error::the dropped logo term is back in debian/copyright"
   exit 1
 fi
+for term in 'Pursuant to Sections 4, 5, and 7(b) of the License, you must retain all' 'In accordance with Section 7(e) this License does not grant any rights to'; do
+  tr -s ' \n' '  ' < "$copyright" | grep -qF "$term" || { echo "::error::debian/copyright lacks the 9.4 term '$term'"; exit 1; }
+done
 tr -s ' \n' '  ' < "$copyright" | grep -qF 'In accordance with Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect that Ascensio System SIA expressly excludes the warranty of non-infringement of any third-party rights.' \
   || { echo "::error::debian/copyright lacks the Section 7(a) warranty term"; exit 1; }
 for brand in 'Euro-Office' 'Nextcloud Office'; do
