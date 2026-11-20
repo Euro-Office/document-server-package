@@ -67,6 +67,11 @@ DOCUMENTSERVER_FILES += $(DOCUMENTSERVER)/sdkjs-plugins
 3RD_PARTY_LICENSE_FILES += $(DOCUMENTSERVER)/server/3rd-Party.txt 
 3RD_PARTY_LICENSE_FILES += $(DOCUMENTSERVER)/server/license
 
+# Records of the repos whose code the documentserver bundle ships, in the
+# DocumentServer checkout layout (SOURCE_ROOT holds the sibling submodules).
+SOURCE_ROOT ?= ..
+MODIFICATIONS_PARTS ?= $(foreach repo,core sdkjs web-apps server sdkjs-forms,$(SOURCE_ROOT)/$(repo)/MODIFICATIONS.txt) MODIFICATIONS.txt
+
 LICENSE_FILE := $(firstword $(wildcard $(BRANDING_DIR)/common/documentserver/license/$(PACKAGE_NAME)/LICENSE.txt) LICENSE)
 HTMLFILEINTERNAL = $(DOCUMENTSERVER)/server/FileConverter/bin/HtmlFileInternal/HtmlFileInternal
 
@@ -399,6 +404,7 @@ endif
 
 	cp -f -t $(DOCUMENTSERVER) $(LICENSE_FILE) LICENSE-CC.txt
 	m4 $(M4_PARAMS) NOTICE.m4 > $(DOCUMENTSERVER)/NOTICE
+	./combine-modifications.sh $(MODIFICATIONS_PARTS) > $(DOCUMENTSERVER)/MODIFICATIONS.txt
 
 	chmod u+x $(DOCUMENTSERVER)/server/FileConverter/bin/x2t$(EXEC_EXT)
 	#chmod u+x $(DOCUMENTSERVER)/server/FileConverter/bin/docbuilder$(EXEC_EXT)
