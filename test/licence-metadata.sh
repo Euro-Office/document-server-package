@@ -2,7 +2,8 @@
 # Renders debian/copyright and fails if upstream additional terms come back
 # or the Section 7(a) warranty term goes missing, and renders NOTICE with the
 # documentserver recipe's m4 call and fails if it lacks the ONLYOFFICE origin
-# notice for the brand.
+# notice for the brand, and checks the combined MODIFICATIONS.txt the
+# recipe writes and the pointers to it.
 set -eu
 cd "$(dirname "$0")/.."
 make -B deb/build/debian/copyright
@@ -19,3 +20,37 @@ for brand in 'Euro-Office' 'Nextcloud Office'; do
   eval "$render" | tr -s ' \n' '  ' | grep -qF "$brand is based on the original ONLYOFFICE software developed by Ascensio System SIA. $brand is not affiliated with" \
     || { echo "::error::$brand NOTICE lacks the ONLYOFFICE origin notice"; exit 1; }
 done
+# The documentserver recipe combines the records of the shipped repos into
+# one MODIFICATIONS.txt next to NOTICE; the exe ships that whole directory.
+tr -s ' \n' '  ' < "$copyright" | grep -qF 'listed, with their dates, in MODIFICATIONS.txt' \
+  || { echo "::error::debian/copyright does not point to MODIFICATIONS.txt"; exit 1; }
+eval "$render" | grep -qF 'MODIFICATIONS.txt' || { echo "::error::NOTICE does not point to MODIFICATIONS.txt"; exit 1; }
+grep -qF 'Source: ..\common\documentserver\home\*;' exe/common.iss || { echo "::error::the exe no longer ships the documentserver home with NOTICE and MODIFICATIONS.txt"; exit 1; }
+parts=$(mktemp -d)
+trap 'rm -rf "$parts"' EXIT
+repos='core sdkjs web-apps server sdkjs-forms'
+for repo in $repos; do
+  mkdir "$parts/$repo"
+  printf 'This program is based on the original ONLYOFFICE software developed by Ascensio System SIA.\nSee LICENSE for the licence terms.\n\nModifications to %s\nentry\n' "$repo" > "$parts/$repo/MODIFICATIONS.txt"
+done
+combine=$(make -n documentserver SOURCE_ROOT="$parts" | sed -n 's/^\(.*combine-modifications\.sh .*\) > common\/documentserver\/home\/MODIFICATIONS\.txt$/\1/p')
+[ -n "$combine" ] || { echo "::error::the documentserver recipe no longer writes MODIFICATIONS.txt"; exit 1; }
+combined=$(eval "$combine")
+[ "$(grep -c '^This program is based on the original ONLYOFFICE software' <<<"$combined")" = 1 ] \
+  || { echo "::error::the combined MODIFICATIONS.txt does not have the preamble exactly once"; exit 1; }
+for repo in $repos document-server-package; do
+  [ "$(grep -cx "Modifications to $repo" <<<"$combined")" = 1 ] \
+    || { echo "::error::the combined MODIFICATIONS.txt lacks one section for $repo"; exit 1; }
+done
+[ "$(grep -c '^Modifications to ' <<<"$combined")" = 6 ] || { echo "::error::the combined MODIFICATIONS.txt has unexpected sections"; exit 1; }
+echo 'entry' > "$parts/server/MODIFICATIONS.txt"
+if (eval "$combine") >/dev/null 2>&1; then
+  echo "::error::combining MODIFICATIONS.txt succeeds with a part that has no section"
+  exit 1
+fi
+rm "$parts/server/MODIFICATIONS.txt"
+if (eval "$combine") >/dev/null 2>&1; then
+  echo "::error::combining MODIFICATIONS.txt succeeds with a missing part"
+  exit 1
+fi
+echo "licence metadata OK"
