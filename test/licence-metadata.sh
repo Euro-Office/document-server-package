@@ -81,13 +81,18 @@ if (eval "$combine") >/dev/null 2>&1; then
   echo "::error::combining MODIFICATIONS.txt succeeds with a missing part"
   exit 1
 fi
-# core's third-party list joins 3rd-Party.txt, its licence texts license/core/;
-# the packages and the image ship both.
+# The third-party lists of core, web-apps and sdkjs join 3rd-Party.txt, their
+# licence texts license/<repo>/; the packages and the image ship both.
 recipe=$(make -n documentserver SOURCE_ROOT="$parts")
-grep -qxF "{ echo; cat $parts/core/3DPARTY.md; } >> common/documentserver/home/3rd-Party.txt" <<<"$recipe" \
-  || { echo "::error::the documentserver recipe does not add core's third-party list to 3rd-Party.txt"; exit 1; }
-grep -qxF "cp -f -t common/documentserver/home/license/core $parts/core/LICENSES/*" <<<"$recipe" \
-  || { echo "::error::the documentserver recipe does not ship core's licence texts"; exit 1; }
+for repo in core web-apps sdkjs; do
+  grep -qxF "{ echo; cat $parts/$repo/3DPARTY.md; } >> common/documentserver/home/3rd-Party.txt" <<<"$recipe" \
+    || { echo "::error::the documentserver recipe does not add the third-party list of $repo to 3rd-Party.txt"; exit 1; }
+  grep -qxF "cp -f -t common/documentserver/home/license/$repo $parts/$repo/LICENSES/*" <<<"$recipe" \
+    || { echo "::error::the documentserver recipe does not ship the licence texts of $repo"; exit 1; }
+done
+# The server build lists its npm packages in license/server/ (server npm-licences.js).
+grep -qxF "{ echo; cat common/documentserver/home/license/server/3DPARTY.md; } >> common/documentserver/home/3rd-Party.txt" <<<"$recipe" \
+  || { echo "::error::the documentserver recipe does not add the server's npm packages to 3rd-Party.txt"; exit 1; }
 # The editors' About links web-apps/LICENSE.txt (web-apps build/about-html.mjs
 # LOCAL_LICENCE_URL), served by the web-apps location in ds-docservice.conf.
 grep -qxF 'cp -f LICENSE common/documentserver/home/web-apps/LICENSE.txt' <<<"$recipe" \

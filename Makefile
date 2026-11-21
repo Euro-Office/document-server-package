@@ -402,10 +402,18 @@ ifeq ($(PLATFORM),win)
 	cat exe/license/3rd-Party.txt >> $(DOCUMENTSERVER)/3rd-Party.txt
 endif
 
-	# core's third-party list and the licence texts it ships
+	# The third-party lists of core, web-apps and sdkjs and the licence texts they ship
 	{ echo; cat $(SOURCE_ROOT)/core/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
 	mkdir -p $(DOCUMENTSERVER)/license/core
 	cp -f -t $(DOCUMENTSERVER)/license/core $(SOURCE_ROOT)/core/LICENSES/*
+	{ echo; cat $(SOURCE_ROOT)/web-apps/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
+	mkdir -p $(DOCUMENTSERVER)/license/web-apps
+	cp -f -t $(DOCUMENTSERVER)/license/web-apps $(SOURCE_ROOT)/web-apps/LICENSES/*
+	{ echo; cat $(SOURCE_ROOT)/sdkjs/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
+	mkdir -p $(DOCUMENTSERVER)/license/sdkjs
+	cp -f -t $(DOCUMENTSERVER)/license/sdkjs $(SOURCE_ROOT)/sdkjs/LICENSES/*
+	# The npm packages in the server binaries: list and texts from the server build
+	{ echo; cat $(DOCUMENTSERVER)/license/server/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
 
 	cp -f -t $(DOCUMENTSERVER) $(LICENSE_FILE) LICENSE-CC.txt
 	# nginx serves web-apps/, so the editors' About links the licence offline
