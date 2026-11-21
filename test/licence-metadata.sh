@@ -26,8 +26,15 @@ brand_stanza=$(awk -v f='*/web-apps/apps/*/resources/img/header/header-logo_s.sv
 cc_line=$(grep -n '^Files: \*.gif ' "$copyright" | cut -d: -f1)
 brand_line=$(grep -nF "Files: "'*/web-apps/apps/*/resources/img/header/header-logo_s.svg' "$copyright" | cut -d: -f1)
 [ -n "$brand_stanza" ] && [ "$brand_line" -gt "$cc_line" ] || { echo "::error::debian/copyright lacks the brand stanza after the CC BY-SA one"; exit 1; }
-for want in ' */web-apps/apps/*/resources/img/about/logo.svg' ' */web-apps/apps/documenteditor/embed/resources/img/logo.svg' ' */welcome/css/logo.svg' 'Copyright: Euro-Office contributors' 'License: AGPL-3.0-only'; do
+for want in ' */web-apps/apps/*/resources/img/about/logo.svg' ' */web-apps/apps/documenteditor/embed/resources/img/logo.svg' 'Copyright: Euro-Office contributors' 'License: AGPL-3.0-only'; do
   grep -qxF -e "$want" <<<"$brand_stanza" || { echo "::error::the brand stanza lacks '$want'"; exit 1; }
+done
+# Logos the brand build replaces: the brand repository's REUSE.toml expression.
+logo_stanza=$(awk 'index($0, "Files: */welcome/css/logo.svg") == 1 { p = 1 } p && /^$/ { exit } p' "$copyright")
+logo_line=$(grep -nF 'Files: */welcome/css/logo.svg' "$copyright" | cut -d: -f1)
+[ -n "$logo_stanza" ] && [ "$logo_line" -gt "$cc_line" ] || { echo "::error::debian/copyright lacks the welcome and AdminPanel logo stanza after the CC BY-SA one"; exit 1; }
+for want in ' */server/AdminPanel/client/build/static/logo.svg' ' */server/AdminPanel/client/build/static/dark-logo_s.svg' 'Copyright: Euro-Office contributors' '           Google LLC' 'License: AGPL-3.0-only AND Apache-2.0'; do
+  grep -qxF -e "$want" <<<"$logo_stanza" || { echo "::error::the welcome and AdminPanel logo stanza lacks '$want'"; exit 1; }
 done
 for brand in 'Euro-Office' 'Nextcloud Office'; do
   render=$(make -n documentserver COMPANY_NAME="$brand" | sed -n 's/^\(m4 .* NOTICE\.m4\) > .*/\1/p')
