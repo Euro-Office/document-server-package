@@ -20,6 +20,15 @@ if tr -s ' \n' '  ' < "$copyright" | grep -qF -e 'Section 7(a)' -e 'warranty of 
   echo "::error::the old Section 7(a) warranty clause is back in debian/copyright"
   exit 1
 fi
+# Our logos get their own stanza after the CC BY-SA images one (the last
+# matching stanza wins), so Ascensio's CC BY-SA stanza no longer covers them.
+brand_stanza=$(awk -v f='*/web-apps/apps/*/resources/img/header/header-logo_s.svg' 'index($0, "Files: " f) == 1 { p = 1 } p && /^$/ { exit } p' "$copyright")
+cc_line=$(grep -n '^Files: \*.gif ' "$copyright" | cut -d: -f1)
+brand_line=$(grep -nF "Files: "'*/web-apps/apps/*/resources/img/header/header-logo_s.svg' "$copyright" | cut -d: -f1)
+[ -n "$brand_stanza" ] && [ "$brand_line" -gt "$cc_line" ] || { echo "::error::debian/copyright lacks the brand stanza after the CC BY-SA one"; exit 1; }
+for want in ' */web-apps/apps/*/resources/img/about/logo.svg' ' */web-apps/apps/documenteditor/embed/resources/img/logo.svg' ' */welcome/css/logo.svg' 'Copyright: Euro-Office contributors' 'License: AGPL-3.0-only'; do
+  grep -qxF -e "$want" <<<"$brand_stanza" || { echo "::error::the brand stanza lacks '$want'"; exit 1; }
+done
 for brand in 'Euro-Office' 'Nextcloud Office'; do
   render=$(make -n documentserver COMPANY_NAME="$brand" | sed -n 's/^\(m4 .* NOTICE\.m4\) > .*/\1/p')
   [ -n "$render" ] || { echo "::error::the documentserver recipe no longer renders NOTICE"; exit 1; }
