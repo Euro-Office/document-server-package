@@ -45,11 +45,21 @@ Files: */web-apps/apps/*/resources/img/header/header-logo_s.svg
  */web-apps/apps/spreadsheeteditor/embed/resources/img/logo.svg
  */web-apps/apps/presentationeditor/embed/resources/img/logo.svg
  */web-apps/apps/visioeditor/embed/resources/img/logo.svg
- */welcome/css/logo.svg
 Copyright: Euro-Office contributors
-Comment: The Euro-Office logos of the web-apps theme and the welcome page,
- and the AdminPanel logos bundled under a content hash. They are not
- Ascensio's CC BY-SA images. Branded builds replace the welcome page logo
- and favicons with the brand's logos (Euro-Office contributors and Google
- LLC, AGPL-3.0-only AND Apache-2.0, see the Apache-2.0 stanza above).
+Comment: The Euro-Office logos of the web-apps theme. They are not
+ Ascensio's CC BY-SA images.
 License: AGPL-3.0-only
+
+Files: */welcome/css/logo.svg
+ */server/AdminPanel/client/build/static/logo.svg
+ */server/AdminPanel/client/build/static/dark-logo_s.svg
+Copyright: Euro-Office contributors
+           Google LLC
+Comment: Our logos of the welcome page and the AdminPanel (which also
+ bundles them under a content hash in static/). They are not Ascensio's
+ CC BY-SA images. Branded builds replace them with the brand's logos,
+ which contain the "description" glyph of Material Symbols by Google
+ (Apache-2.0), as in the brand repository's REUSE.toml. On Debian systems,
+ the full text of the Apache License 2.0 can be found in
+ /usr/share/common-licenses/Apache-2.0.
+License: AGPL-3.0-only AND Apache-2.0
