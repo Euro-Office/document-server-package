@@ -85,7 +85,7 @@ fi
 # licence texts license/<repo>/; the packages and the image ship both.
 recipe=$(make -n documentserver SOURCE_ROOT="$parts")
 for repo in core web-apps sdkjs; do
-  grep -qxF "{ echo; cat $parts/$repo/3DPARTY.md; } >> common/documentserver/home/3rd-Party.txt" <<<"$recipe" \
+  grep -qxF "{ echo; sed 's|LICENSES/|license/$repo/|g' $parts/$repo/3DPARTY.md; } >> common/documentserver/home/3rd-Party.txt" <<<"$recipe" \
     || { echo "::error::the documentserver recipe does not add the third-party list of $repo to 3rd-Party.txt"; exit 1; }
   grep -qxF "cp -f -t common/documentserver/home/license/$repo $parts/$repo/LICENSES/*" <<<"$recipe" \
     || { echo "::error::the documentserver recipe does not ship the licence texts of $repo"; exit 1; }
