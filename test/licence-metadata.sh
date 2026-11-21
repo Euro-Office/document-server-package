@@ -56,4 +56,11 @@ if (eval "$combine") >/dev/null 2>&1; then
   echo "::error::combining MODIFICATIONS.txt succeeds with a missing part"
   exit 1
 fi
+# core's third-party list joins 3rd-Party.txt, its licence texts license/core/;
+# the packages and the image ship both.
+recipe=$(make -n documentserver SOURCE_ROOT="$parts")
+grep -qxF "{ echo; cat $parts/core/3DPARTY.md; } >> common/documentserver/home/3rd-Party.txt" <<<"$recipe" \
+  || { echo "::error::the documentserver recipe does not add core's third-party list to 3rd-Party.txt"; exit 1; }
+grep -qxF "cp -f -t common/documentserver/home/license/core $parts/core/LICENSES/*" <<<"$recipe" \
+  || { echo "::error::the documentserver recipe does not ship core's licence texts"; exit 1; }
 echo "licence metadata OK"
