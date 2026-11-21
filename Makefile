@@ -402,6 +402,11 @@ ifeq ($(PLATFORM),win)
 	cat exe/license/3rd-Party.txt >> $(DOCUMENTSERVER)/3rd-Party.txt
 endif
 
+	# core's third-party list and the licence texts it ships
+	{ echo; cat $(SOURCE_ROOT)/core/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
+	mkdir -p $(DOCUMENTSERVER)/license/core
+	cp -f -t $(DOCUMENTSERVER)/license/core $(SOURCE_ROOT)/core/LICENSES/*
+
 	cp -f -t $(DOCUMENTSERVER) $(LICENSE_FILE) LICENSE-CC.txt
 	m4 $(M4_PARAMS) NOTICE.m4 > $(DOCUMENTSERVER)/NOTICE
 	./combine-modifications.sh $(MODIFICATIONS_PARTS) > $(DOCUMENTSERVER)/MODIFICATIONS.txt
