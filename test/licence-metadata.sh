@@ -88,6 +88,12 @@ grep -qxF "{ echo; cat $parts/core/3DPARTY.md; } >> common/documentserver/home/3
   || { echo "::error::the documentserver recipe does not add core's third-party list to 3rd-Party.txt"; exit 1; }
 grep -qxF "cp -f -t common/documentserver/home/license/core $parts/core/LICENSES/*" <<<"$recipe" \
   || { echo "::error::the documentserver recipe does not ship core's licence texts"; exit 1; }
+# The editors' About links web-apps/LICENSE.txt (web-apps build/about-html.mjs
+# LOCAL_LICENCE_URL), served by the web-apps location in ds-docservice.conf.
+grep -qxF 'cp -f LICENSE common/documentserver/home/web-apps/LICENSE.txt' <<<"$recipe" \
+  || { echo "::error::the documentserver recipe does not ship LICENSE as web-apps/LICENSE.txt"; exit 1; }
+grep -qF '(web-apps|sdkjs|sdkjs-plugins|fonts|dictionaries)(\/.*)$' common/documentserver/nginx/includes/ds-docservice.conf.m4 \
+  || { echo "::error::nginx no longer serves web-apps/LICENSE.txt"; exit 1; }
 # Upstream files the stamp can't parse carry our notice by hand; REUSE.toml lists them.
 hand=$(sed -n '/our notice added by hand/,/^]/s/^ *"\(.*\)",*$/\1/p' REUSE.toml)
 [ -n "$hand" ] || { echo "::error::REUSE.toml lists no hand-noticed files"; exit 1; }
