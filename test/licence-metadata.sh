@@ -23,6 +23,9 @@ for brand in 'Euro-Office' 'Nextcloud Office'; do
   eval "$render" | tr -s ' \n' '  ' | grep -qF "$brand is based on the original ONLYOFFICE software developed by Ascensio System SIA. $brand is not affiliated with" \
     || { echo "::error::$brand NOTICE lacks the ONLYOFFICE origin notice"; exit 1; }
 done
+for t in 'Copyright (C) 2025-' '(AGPL-3.0-only) with the additional terms under its Section 7' 'https://creativecommons.org/licenses/by-sa/4.0/legalcode'; do
+  eval "$render" | tr -s ' \n' '  ' | grep -qF -e "$t" || { echo "::error::NOTICE lacks '$t'"; exit 1; }
+done
 # The documentserver recipe combines the records of the shipped repos into
 # one MODIFICATIONS.txt next to NOTICE; the exe ships that whole directory.
 tr -s ' \n' '  ' < "$copyright" | grep -qF 'listed, with their dates, in MODIFICATIONS.txt' \
