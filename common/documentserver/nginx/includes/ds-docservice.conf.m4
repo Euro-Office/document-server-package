@@ -1,3 +1,5 @@
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 #welcome page
 location = / { return 302 $the_scheme://$the_host$the_prefix/welcome/; }
 

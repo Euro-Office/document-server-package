@@ -1,5 +1,7 @@
 #!/usr/bin/make -f
 # -*- makefile -*-
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 
 export DH_VERBOSE=1
 

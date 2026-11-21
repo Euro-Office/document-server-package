@@ -1,4 +1,6 @@
 #!/bin/sh
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 
 ONLYOFFICE_DATA_CONTAINER=false
 if [ "$1" != "" ]; then
