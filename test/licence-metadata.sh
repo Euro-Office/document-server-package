@@ -33,7 +33,7 @@ done
 logo_stanza=$(awk 'index($0, "Files: */welcome/css/logo.svg") == 1 { p = 1 } p && /^$/ { exit } p' "$copyright")
 logo_line=$(grep -nF 'Files: */welcome/css/logo.svg' "$copyright" | cut -d: -f1)
 [ -n "$logo_stanza" ] && [ "$logo_line" -gt "$cc_line" ] || { echo "::error::debian/copyright lacks the welcome and AdminPanel logo stanza after the CC BY-SA one"; exit 1; }
-for want in ' */server/AdminPanel/client/build/static/logo.svg' ' */server/AdminPanel/client/build/static/dark-logo_s.svg' 'Copyright: Euro-Office contributors' '           Google LLC' 'License: AGPL-3.0-only AND Apache-2.0'; do
+for want in ' */server/AdminPanel/client/build/static/logo.svg' ' */server/AdminPanel/client/build/static/dark-logo_s.svg' 'Copyright: Euro-Office contributors' '           Google LLC' 'License: AGPL-3.0-only and Apache-2.0'; do
   grep -qxF -e "$want" <<<"$logo_stanza" || { echo "::error::the welcome and AdminPanel logo stanza lacks '$want'"; exit 1; }
 done
 for brand in 'Euro-Office' 'Nextcloud Office'; do
