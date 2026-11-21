@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Renders debian/copyright and fails if the dropped logo term comes back or
-# the 9.4 additional terms (7(a) warranty, 7(b) notices, 7(e) trademarks) go
-# missing, and renders NOTICE with the documentserver recipe's m4 call and
-# fails if it lacks the ONLYOFFICE origin notice for the brand, and checks
+# Renders debian/copyright and fails if the dropped logo term or the old
+# Section 7(a) warranty clause (not in the 9.4 terms) comes back or the 9.4
+# additional terms (7(b) notices, 7(e) trademarks) go missing, and renders
+# NOTICE with the documentserver recipe's m4 call and fails if it lacks the
+# ONLYOFFICE origin notice for the brand, and checks
 # the combined MODIFICATIONS.txt the recipe writes and the pointers to it.
 set -eu
 cd "$(dirname "$0")/.."
@@ -15,8 +16,10 @@ fi
 for term in 'Pursuant to Sections 4, 5, and 7(b) of the License, you must retain all' 'In accordance with Section 7(e) this License does not grant any rights to'; do
   tr -s ' \n' '  ' < "$copyright" | grep -qF "$term" || { echo "::error::debian/copyright lacks the 9.4 term '$term'"; exit 1; }
 done
-tr -s ' \n' '  ' < "$copyright" | grep -qF 'In accordance with Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect that Ascensio System SIA expressly excludes the warranty of non-infringement of any third-party rights.' \
-  || { echo "::error::debian/copyright lacks the Section 7(a) warranty term"; exit 1; }
+if tr -s ' \n' '  ' < "$copyright" | grep -qF -e 'Section 7(a)' -e 'warranty of non-infringement'; then
+  echo "::error::the old Section 7(a) warranty clause is back in debian/copyright"
+  exit 1
+fi
 for brand in 'Euro-Office' 'Nextcloud Office'; do
   render=$(make -n documentserver COMPANY_NAME="$brand" | sed -n 's/^\(m4 .* NOTICE\.m4\) > .*/\1/p')
   [ -n "$render" ] || { echo "::error::the documentserver recipe no longer renders NOTICE"; exit 1; }
