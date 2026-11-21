@@ -11,10 +11,6 @@ Copyright: (c) Copyright Ascensio System SIA, 2009-M4_CURRENT_YEAR
 Comment: Bundled third-party components are listed with their licences in
  3rd-Party.txt and license/.
  .
- In accordance with Section 7(a) of the GNU AGPL its Section 15 shall
- be amended to the effect that Ascensio System SIA expressly excludes the
- warranty of non-infringement of any third-party rights.
- .
  The changes Euro-Office contributors made to the original software are
  listed, with their dates, in MODIFICATIONS.txt, installed next to NOTICE
  in M4_DS_ROOT.
