@@ -408,6 +408,8 @@ endif
 	cp -f -t $(DOCUMENTSERVER)/license/core $(SOURCE_ROOT)/core/LICENSES/*
 
 	cp -f -t $(DOCUMENTSERVER) $(LICENSE_FILE) LICENSE-CC.txt
+	# nginx serves web-apps/, so the editors' About links the licence offline
+	cp -f $(LICENSE_FILE) $(DOCUMENTSERVER)/web-apps/LICENSE.txt
 	m4 $(M4_PARAMS) NOTICE.m4 > $(DOCUMENTSERVER)/NOTICE
 	./combine-modifications.sh $(MODIFICATIONS_PARTS) > $(DOCUMENTSERVER)/MODIFICATIONS.txt
 
