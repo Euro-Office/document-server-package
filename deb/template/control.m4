@@ -1,3 +1,5 @@
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 include(variables.m4)
 Source: M4_PACKAGE_NAME
 Section: web

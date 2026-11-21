@@ -66,4 +66,10 @@ grep -qxF "{ echo; cat $parts/core/3DPARTY.md; } >> common/documentserver/home/3
   || { echo "::error::the documentserver recipe does not add core's third-party list to 3rd-Party.txt"; exit 1; }
 grep -qxF "cp -f -t common/documentserver/home/license/core $parts/core/LICENSES/*" <<<"$recipe" \
   || { echo "::error::the documentserver recipe does not ship core's licence texts"; exit 1; }
+# Upstream files the stamp can't parse carry our notice by hand; REUSE.toml lists them.
+hand=$(sed -n '/our notice added by hand/,/^]/s/^ *"\(.*\)",*$/\1/p' REUSE.toml)
+[ -n "$hand" ] || { echo "::error::REUSE.toml lists no hand-noticed files"; exit 1; }
+for f in $hand; do
+  grep -qF 'Modified by Euro-Office contributors, see MODIFICATIONS.txt' "$f" || { echo "::error::$f lacks our notice"; exit 1; }
+done
 echo "licence metadata OK"
