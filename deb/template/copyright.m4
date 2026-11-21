@@ -59,7 +59,6 @@ Comment: Our logos of the welcome page and the AdminPanel (which also
  bundles them under a content hash in static/). They are not Ascensio's
  CC BY-SA images. Branded builds replace them with the brand's logos,
  which contain the "description" glyph of Material Symbols by Google
- (Apache-2.0), as in the brand repository's REUSE.toml. On Debian systems,
- the full text of the Apache License 2.0 can be found in
- /usr/share/common-licenses/Apache-2.0.
-License: AGPL-3.0-only AND Apache-2.0
+ (Apache-2.0), as in the brand repository's REUSE.toml. Apache-2.0: see
+ the Material Symbols stanza above.
+License: AGPL-3.0-only and Apache-2.0
