@@ -47,9 +47,12 @@ for t in 'Copyright (C) 2025-' '(AGPL-3.0-only) with the additional terms under 
 done
 # The documentserver recipe combines the records of the shipped repos into
 # one MODIFICATIONS.txt next to NOTICE; the exe ships that whole directory.
-tr -s ' \n' '  ' < "$copyright" | grep -qF 'listed, with their dates, in MODIFICATIONS.txt' \
-  || { echo "::error::debian/copyright does not point to MODIFICATIONS.txt"; exit 1; }
-eval "$render" | grep -qF 'MODIFICATIONS.txt' || { echo "::error::NOTICE does not point to MODIFICATIONS.txt"; exit 1; }
+# Only release builds carry the full dated record; other builds ship the note.
+builds='builds carry the full dated record, other builds point to the git history'
+tr -s ' \n' '  ' < "$copyright" | grep -qF "listed in MODIFICATIONS.txt, installed next to NOTICE in /var/www/euro-office/documentserver/. Release $builds" \
+  || { echo "::error::debian/copyright does not point to MODIFICATIONS.txt or says every build carries the dated record"; exit 1; }
+eval "$render" | tr -s ' \n' '  ' | grep -qF "listed in MODIFICATIONS.txt: release $builds" \
+  || { echo "::error::NOTICE does not point to MODIFICATIONS.txt or says every build carries the dated record"; exit 1; }
 grep -qF 'Source: ..\common\documentserver\home\*;' exe/common.iss || { echo "::error::the exe no longer ships the documentserver home with NOTICE and MODIFICATIONS.txt"; exit 1; }
 parts=$(mktemp -d)
 trap 'rm -rf "$parts"' EXIT

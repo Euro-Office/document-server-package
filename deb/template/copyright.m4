@@ -12,8 +12,9 @@ Comment: Bundled third-party components are listed with their licences in
  3rd-Party.txt and license/.
  .
  The changes Euro-Office contributors made to the original software are
- listed, with their dates, in MODIFICATIONS.txt, installed next to NOTICE
- in M4_DS_ROOT.
+ listed in MODIFICATIONS.txt, installed next to NOTICE in M4_DS_ROOT.
+ Release builds carry the full dated record, other builds point to the git
+ history.
 License: AGPL-3.0-only
 
 Files: *.gif *.ico *.jpg *.png *.svg
