@@ -1,21 +1,37 @@
 #!/bin/sh
 
-while [ "$1" != "" ]; do
-	case $1 in
+# root runs this script, and the ds account may start it through sudo. Every
+# value from the command line is checked before it is used, because the cache
+# tag ends up in an nginx include file and in a sed expression.
+
+# The character tests below mean ASCII, whatever locale the caller has.
+LC_ALL=C
+export LC_ALL
+
+usage() {
+	echo "Usage: $0 [-h|--hash TAG] [-r|--restart true|false]" >&2
+	echo "  TAG may contain letters, digits and '_' only (at most 64)." >&2
+	exit 2
+}
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
 
 		-h | --hash )
-			if [ "$2" != "" ]; then
-				HASH=$2
-				shift
-			fi
+			[ "$#" -ge 2 ] || usage
+			HASH=$2
+			shift
 		;;
 
-                -r | --restart )
-                        if [ "$2" != "" ]; then
-                                RESTART_CONDITION=$2
-                                shift
-                        fi
-                ;;
+		-r | --restart )
+			[ "$#" -ge 2 ] || usage
+			RESTART_CONDITION=$2
+			shift
+		;;
+
+		* )
+			usage
+		;;
 
 	esac
 	shift
@@ -23,14 +39,63 @@ done
 
 HASH=${HASH:-$(date +'%Y.%m.%d-%H%M' | openssl md5 | awk '{print $2}')}
 
+# The tag is one path segment of the editor URLs, and nginx matches it with \w+.
+case "$HASH" in
+	"" | *[!A-Za-z0-9_]* ) usage ;;
+esac
+[ "${#HASH}" -le 64 ] || usage
+
+case "${RESTART_CONDITION:-true}" in
+	true | false ) ;;
+	* ) usage ;;
+esac
+
 # Save the hash to a variable in the configuration file
-echo "set \$cache_tag \"$HASH\";" > /etc/nginx/includes/ds-cache.conf
+printf 'set $cache_tag "%s";\n' "$HASH" > /etc/nginx/includes/ds-cache.conf
 
 API_PATH="/var/www/M4_DS_PREFIX/web-apps/apps/api/documents/api.js"
-cp -f ${API_PATH}.tpl ${API_PATH}
-sed -i "s/{{HASH_POSTFIX}}/${HASH}/g" ${API_PATH}
-chown ds:ds ${API_PATH}
-rm -f ${API_PATH}.gz
+
+# api.js and its folder belong to ds. root must not write there itself: ds
+# could put a link in place of the file, and root would write through it. So
+# the file is written as ds, who can reach only what ds may change anyway.
+# Without a ds account (an image build stage) there is nobody to guard against.
+as_ds() {
+	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
+		"$@"
+	elif command -v runuser > /dev/null 2>&1; then
+		runuser -u ds -- "$@"
+	elif command -v setpriv > /dev/null 2>&1; then
+		setpriv --reuid ds --regid ds --init-groups -- "$@"
+	else
+		echo "$0: needs runuser or setpriv (util-linux) to write api.js as ds" >&2
+		return 1
+	fi
+}
+
+# Writes into the existing file, so that it keeps its owner and mode. Where the
+# file or its folder is read-only for its owner, as the rpm installs them, ds
+# opens it for the moment it takes.
+# shellcheck disable=SC2016
+as_ds sh -c '
+	dir=$(dirname "$1")
+	closed=
+	if [ ! -w "$dir" ] && { [ ! -e "$1" ] || [ -e "$1.gz" ]; }; then
+		chmod u+w "$dir" && closed=1
+	fi
+	status=0
+	locked=
+	if [ -e "$1" ] && [ ! -w "$1" ]; then
+		chmod u+w "$1" && locked=1
+	fi
+	sed "s/{{HASH_POSTFIX}}/$2/g" "$1.tpl" > "$1" || status=1
+	rm -f "$1.gz" || status=1
+	[ -z "$locked" ] || chmod u-w "$1"
+	[ -z "$closed" ] || chmod u-w "$dir"
+	exit "$status"
+' sh "$API_PATH" "$HASH" || {
+	echo "$0: could not write $API_PATH" >&2
+	exit 1
+}
 
 if [ "$RESTART_CONDITION" != "false" ]; then
     if (pgrep -x "systemd" > /dev/null) && systemctl is-active --quiet nginx; then
