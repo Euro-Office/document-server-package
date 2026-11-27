@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Euro-Office contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  root-scripts:
+    name: Scripts that root runs
+    runs-on: ${{ github.event.repository.private && 'self-hosted' || 'ubuntu-latest' }}
+    permissions:
+      contents: read # checkout
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache flush script, as a normal user
+        run: bash test/flush-cache-arguments.sh
+
+      # The script writes api.js as ds when root runs it; these cases need both.
+      - name: Cache flush script, as root with a ds account
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/flush-cache-arguments.sh
+
+      # Where runuser is missing, the scripts switch to ds with setpriv.
+      - name: Scripts that root runs, with setpriv in place of runuser
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/without-runuser.sh bash test/flush-cache-arguments.sh
