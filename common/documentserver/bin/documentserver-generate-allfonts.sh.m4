@@ -10,75 +10,122 @@ if [ "$2" != "" ]; then
 fi
 
 DIR="/var/www/M4_DS_PREFIX"
+BIN="$DIR/server/FileConverter/bin"
 
-export LD_LIBRARY_PATH=/var/www/M4_DS_PREFIX/server/FileConverter/bin:$LD_LIBRARY_PATH
+# root runs this script, and the ds account may start it through sudo. What the
+# generators read and write belongs to ds: the editor scripts in sdkjs, the
+# themes, the fonts in Data/custom-fonts and the folders the results go to. So
+# they run as ds, and root only puts the three files that the converter reads
+# into its own folder, which belongs to root. Without a ds account (an image
+# build stage) or when the caller is not root, everything runs as the caller.
+as_ds() {
+	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
+		"$@"
+	elif command -v runuser > /dev/null 2>&1; then
+		runuser -u ds -- "$@"
+	elif command -v setpriv > /dev/null 2>&1; then
+		setpriv --reuid ds --regid ds --init-groups -- "$@"
+	else
+		echo "$0: needs runuser or setpriv (util-linux) to run the generators as ds" >&2
+		return 1
+	fi
+}
 
-#Start generate AllFonts.js, font thumbnails and font_selection.bin
-echo -n Generating AllFonts.js, please wait...
+STAGE=$(as_ds mktemp -d) || {
+	echo "$0: could not make a folder for the converter's font files" >&2
+	exit 1
+}
 
+# The packages leave sdkjs and fonts read-only for their owner. ds opens them for
+# the run and closes them again afterwards.
+# shellcheck disable=SC2016
+as_ds sh -c '
+	dir=$1
+	stage=$2
+	[ -w "$dir/sdkjs/common" ] || : > "$stage/.closed"
+	chmod -R u+w "$dir/sdkjs" "$dir/fonts"
+	export LD_LIBRARY_PATH="$dir/server/FileConverter/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-"$DIR/server/tools/allfontsgen"\
-  --input="$DIR/core-fonts"\
-  --input="$DIR/../Data/custom-fonts"\
-  --allfonts-web="$DIR/sdkjs/common/AllFonts.js"\
-  --allfonts="$DIR/server/FileConverter/bin/AllFonts.js"\
-  --images="$DIR/sdkjs/common/Images"\
-  --selection="$DIR/server/FileConverter/bin/font_selection.bin"\
-  --output-web="$DIR/fonts"\
-  --use-system="true"\
-  --use-system-user-fonts="false"
+	echo -n Generating AllFonts.js, please wait...
+	"$dir/server/tools/allfontsgen" \
+	  --input="$dir/core-fonts" \
+	  --input="$dir/../Data/custom-fonts" \
+	  --allfonts-web="$dir/sdkjs/common/AllFonts.js" \
+	  --allfonts="$stage/AllFonts.js" \
+	  --images="$dir/sdkjs/common/Images" \
+	  --selection="$stage/font_selection.bin" \
+	  --output-web="$dir/fonts" \
+	  --use-system="true" \
+	  --use-system-user-fonts="false"
+	echo Done
+' sh "$DIR" "$STAGE"
 
-echo Done
+# ds wrote these three into its own folder. root copies them into the folder of
+# the converter, which belongs to root, from what ds reads: a link that ds puts
+# in the folder reaches only files that ds may read anyway. They stay readable
+# for root and ds only, so that such a link shows nobody else a file of ds.
+for name in AllFonts.js font_selection.bin fonts.log; do
+	tmp=$(mktemp "$BIN/.$name.XXXXXX") || continue
+	if as_ds cat "$STAGE/$name" > "$tmp" 2> /dev/null; then
+		if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1; then
+			chown root:ds "$tmp"
+			chmod 640 "$tmp"
+		else
+			chmod 644 "$tmp"
+		fi
+		mv -f "$tmp" "$BIN/$name"
+	else
+		rm -f "$tmp"
+		echo "$0: $name was not generated" >&2
+	fi
+done
 
-echo -n Generating presentation themes, please wait...
-"$DIR/server/tools/allthemesgen"\
-  --converter-dir="$DIR/server/FileConverter/bin"\
-  --src="$DIR/sdkjs/slide/themes"\
-  --output="$DIR/sdkjs/common/Images"
+# The themes are made with the converter, which reads the new fonts from its
+# folder, and the js caches run the editor scripts: both as ds as well.
+# shellcheck disable=SC2016
+as_ds sh -c '
+	dir=$1
+	stage=$2
+	bin="$dir/server/FileConverter/bin"
+	export LD_LIBRARY_PATH="$bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-"$DIR/server/tools/allthemesgen"\
-  --converter-dir="$DIR/server/FileConverter/bin"\
-  --src="$DIR/sdkjs/slide/themes"\
-  --output="$DIR/sdkjs/common/Images"\
-  --postfix="ios"\
-  --params="280,224"
+	echo -n Generating presentation themes, please wait...
+	"$dir/server/tools/allthemesgen" \
+	  --converter-dir="$bin" \
+	  --src="$dir/sdkjs/slide/themes" \
+	  --output="$dir/sdkjs/common/Images"
 
-"$DIR/server/tools/allthemesgen"\
-  --converter-dir="$DIR/server/FileConverter/bin"\
-  --src="$DIR/sdkjs/slide/themes"\
-  --output="$DIR/sdkjs/common/Images"\
-  --postfix="android"\
-  --params="280,224"
+	"$dir/server/tools/allthemesgen" \
+	  --converter-dir="$bin" \
+	  --src="$dir/sdkjs/slide/themes" \
+	  --output="$dir/sdkjs/common/Images" \
+	  --postfix="ios" \
+	  --params="280,224"
 
-echo Done
+	"$dir/server/tools/allthemesgen" \
+	  --converter-dir="$bin" \
+	  --src="$dir/sdkjs/slide/themes" \
+	  --output="$dir/sdkjs/common/Images" \
+	  --postfix="android" \
+	  --params="280,224"
+	echo Done
 
-echo -n Generating js caches, please wait...
-"$DIR/server/FileConverter/bin/x2t" -create-js-cache
+	echo -n Generating js caches, please wait...
+	"$bin/x2t" -create-js-cache
+	echo Done
 
-echo Done
+	# Remove gzipped files
+	rm -f \
+	  "$dir"/fonts/*.gz \
+	  "$dir/sdkjs/common/AllFonts.js.gz" \
+	  "$dir"/sdkjs/common/Images/*.gz \
+	  "$dir/sdkjs/slide/themes/themes.js.gz"
 
-# Setting user rights for files created in the previous steps.
-# Only the generated ones, by name: the converters in this directory belong to
-# root, because the scripts in /usr/bin run them, and this script is one of
-# those. Handing the directory over to ds here would put back what the packages
-# take away, and a program root runs must not be one ds can rewrite. -h keeps
-# chown on a symlink in place of one of these names, as chown -R did before,
-# instead of handing ds whatever file the link points at.
-if [ "${ONLYOFFICE_K8S_CONTAINER}" != "true" ]; then
-  chown -R ds:ds "$DIR/sdkjs"
-  chown -h ds:ds \
-    "$DIR/server/FileConverter/bin/AllFonts.js" \
-    "$DIR/server/FileConverter/bin/font_selection.bin" \
-    "$DIR/server/FileConverter/bin/fonts.log" 2>/dev/null
-  chown -R ds:ds "$DIR/fonts"
-fi
-
-#Remove gzipped files
-rm -f \
-  $DIR/fonts/*.gz \
-  $DIR/sdkjs/common/AllFonts.js.gz \
-  $DIR/sdkjs/common/Images/*.gz \
-  $DIR/sdkjs/slide/themes/themes.js.gz
+	if [ -e "$stage/.closed" ]; then
+		chmod -R a-w "$dir/sdkjs" "$dir/fonts"
+	fi
+	rm -rf "$stage"
+' sh "$DIR" "$STAGE"
 
 #Restart web-site and converter
 if [ "$ONLYOFFICE_DATA_CONTAINER" != "true" ]; then
