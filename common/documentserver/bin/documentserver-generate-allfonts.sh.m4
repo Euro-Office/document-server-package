@@ -7,80 +7,196 @@ if [ "$1" != "" ]; then
     ONLYOFFICE_DATA_CONTAINER=$1
 fi
 
-if [ "$2" != "" ]; then
-    ONLYOFFICE_K8S_CONTAINER=$2
-fi
+# A second argument, which older callers pass, is no longer used.
 
 DIR="/var/www/M4_DS_PREFIX"
+BIN="$DIR/server/FileConverter/bin"
 
-export LD_LIBRARY_PATH=/var/www/M4_DS_PREFIX/server/FileConverter/bin:$LD_LIBRARY_PATH
+# root runs this script, and the ds account may start it through sudo. What the
+# generators read and write belongs to ds: the editor scripts in sdkjs, the
+# themes, the fonts in Data/custom-fonts and the folders the results go to. So
+# they run as ds, and root only puts the three files that the converter reads
+# into its own folder, which belongs to root. Without a ds account (an image
+# build stage) or when the caller is not root, everything runs as the caller.
+# The ds processes get a session of their own and none of the caller's open
+# files up to fd 9: their input is /dev/null, their output goes through pipes
+# that root passes on. A failed write on root's side counts as a failure.
+as_ds() {
+	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
+		"$@"
+		return
+	elif ! command -v setsid > /dev/null 2>&1; then
+		echo "$0: needs setsid (util-linux) to run the generators as ds" >&2
+		return 1
+	elif command -v runuser > /dev/null 2>&1; then
+		set -- setsid -w runuser -u ds -- "$@"
+	elif command -v setpriv > /dev/null 2>&1; then
+		set -- setsid -w setpriv --reuid ds --regid ds --init-groups -- "$@"
+	else
+		echo "$0: needs runuser or setpriv (util-linux) to run the generators as ds" >&2
+		return 1
+	fi
+	# fd 3: the caller's output, fd 4: the exit status, fd 5: the caller's errors.
+	# The status starts empty: when a redirection below fails, that counts as a failure.
+	ds_status=
+	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; echo "$?" >&4; } 2>&1 >&3 3>&- \
+		| cat >&5; } 3>&1 | { pass_on >&3 || echo 1 >&4; }; } 4>&1 ); } 3>&1 5>&2
+	case $ds_status in
+		'' | *[!0-9]* ) return 1 ;;
+	esac
+	return "$ds_status"
+}
 
-#Start generate AllFonts.js, font thumbnails and font_selection.bin
-echo -n Generating AllFonts.js, please wait...
+# Root passes the output of ds on, at most $out_max bytes when that is set.
+out_max=
+pass_on() {
+	if [ -n "$out_max" ]; then
+		head -c "$out_max"
+	else
+		cat
+	fi
+}
 
+# Whether the folder $1 and every folder above it belong to root and only root
+# can write them. $2 is -L to follow links. When not, $path is the folder that
+# failed.
+root_only() {
+	path=$1
+	while :; do
+		case "$(stat ${2:+"$2"} -c '%u %A' "$path" 2> /dev/null)" in
+			0\ d????-??-? | 0\ d????????t ) ;;
+			* ) return 1 ;;
+		esac
+		[ "$path" != / ] || return 0
+		path=$(dirname "$path")
+	done
+}
 
-"$DIR/server/tools/allfontsgen"\
-  --input="$DIR/core-fonts"\
-  --input="$DIR/../Data/custom-fonts"\
-  --allfonts-web="$DIR/sdkjs/common/AllFonts.js"\
-  --allfonts="$DIR/server/FileConverter/bin/AllFonts.js"\
-  --images="$DIR/sdkjs/common/Images"\
-  --selection="$DIR/server/FileConverter/bin/font_selection.bin"\
-  --output-web="$DIR/fonts"\
-  --use-system="true"\
-  --use-system-user-fonts="false"
+# The largest file that is copied into the converter's folder.
+MAX_SIZE=268435456
 
-echo Done
+# What is left of a run that stops early is removed: the folder of the
+# generators (as ds, it is theirs) and a file root has not moved into place.
+STAGE=
+tmp=
+cleanup() {
+	[ -z "$tmp" ] || rm -f "$tmp"
+	[ -z "$STAGE" ] || as_ds rm -rf "$STAGE"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
-echo -n Generating presentation themes, please wait...
-"$DIR/server/tools/allthemesgen"\
-  --converter-dir="$DIR/server/FileConverter/bin"\
-  --src="$DIR/sdkjs/slide/themes"\
-  --output="$DIR/sdkjs/common/Images"
+STAGE=$(as_ds mktemp -d /tmp/allfonts.XXXXXXXX) || {
+	STAGE=
+	echo "$0: could not make a folder for the converter's font files" >&2
+	exit 1
+}
 
-"$DIR/server/tools/allthemesgen"\
-  --converter-dir="$DIR/server/FileConverter/bin"\
-  --src="$DIR/sdkjs/slide/themes"\
-  --output="$DIR/sdkjs/common/Images"\
-  --postfix="ios"\
-  --params="280,224"
+# The packages leave sdkjs and fonts read-only for their owner. ds opens them for
+# the run and closes them again afterwards.
+# shellcheck disable=SC2016
+as_ds sh -c '
+	dir=$1
+	stage=$2
+	[ -w "$dir/sdkjs/common" ] || : > "$stage/.closed"
+	chmod -R u+w "$dir/sdkjs" "$dir/fonts"
+	export LD_LIBRARY_PATH="$dir/server/FileConverter/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-"$DIR/server/tools/allthemesgen"\
-  --converter-dir="$DIR/server/FileConverter/bin"\
-  --src="$DIR/sdkjs/slide/themes"\
-  --output="$DIR/sdkjs/common/Images"\
-  --postfix="android"\
-  --params="280,224"
+	echo -n Generating AllFonts.js, please wait...
+	"$dir/server/tools/allfontsgen" \
+	  --input="$dir/core-fonts" \
+	  --input="$dir/../Data/custom-fonts" \
+	  --allfonts-web="$dir/sdkjs/common/AllFonts.js" \
+	  --allfonts="$stage/AllFonts.js" \
+	  --images="$dir/sdkjs/common/Images" \
+	  --selection="$stage/font_selection.bin" \
+	  --output-web="$dir/fonts" \
+	  --use-system="true" \
+	  --use-system-user-fonts="false"
+	echo Done
+' sh "$DIR" "$STAGE"
 
-echo Done
-
-echo -n Generating js caches, please wait...
-"$DIR/server/FileConverter/bin/x2t" -create-js-cache
-
-echo Done
-
-# Setting user rights for files created in the previous steps.
-# Only the generated ones, by name: the converters in this directory belong to
-# root, because the scripts in /usr/bin run them, and this script is one of
-# those. Handing the directory over to ds here would put back what the packages
-# take away, and a program root runs must not be one ds can rewrite. -h keeps
-# chown on a symlink in place of one of these names, as chown -R did before,
-# instead of handing ds whatever file the link points at.
-if [ "${ONLYOFFICE_K8S_CONTAINER}" != "true" ]; then
-  chown -R ds:ds "$DIR/sdkjs"
-  chown -h ds:ds \
-    "$DIR/server/FileConverter/bin/AllFonts.js" \
-    "$DIR/server/FileConverter/bin/font_selection.bin" \
-    "$DIR/server/FileConverter/bin/fonts.log" 2>/dev/null
-  chown -R ds:ds "$DIR/fonts"
+# ds wrote these three into its own folder. The converter reads them from its
+# folder, which belongs to root, so root copies them there, but only while no
+# one else can change that folder or a folder above it. Both paths are checked:
+# the one written above and the folder's real path, without links. Folders
+# that only a link in between passes through are not on either path and are
+# not checked. The copy goes to the real path. Each file is read as ds, must
+# be a plain file of a sane size, and replaces the old one by a rename.
+dest=$BIN
+if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1; then
+	if ! root_only "$BIN" -L; then
+		dest=
+	elif ! dest=$(readlink -e -- "$BIN"); then
+		dest= ; path=$BIN
+	elif ! root_only "$dest"; then
+		dest=
+	fi
+fi
+if [ -z "$dest" ]; then
+	echo "$0: $path must exist, belong to root and be writable for root only; the converter's font files were not updated" >&2
+else
+	for name in AllFonts.js font_selection.bin fonts.log; do
+		tmp=$(mktemp "$dest/.$name.XXXXXX") || { tmp= ; continue; }
+		out_max=$((MAX_SIZE + 1))
+		# shellcheck disable=SC2016
+		if as_ds sh -c '[ -f "$1" ] && head -c "$2" "$1"' sh "$STAGE/$name" "$out_max" > "$tmp" 2> /dev/null \
+		   && [ "$(stat -c %s "$tmp")" -le "$MAX_SIZE" ]; then
+			chmod 644 "$tmp"
+			mv -fT "$tmp" "$dest/$name" || rm -f "$tmp"
+		else
+			rm -f "$tmp"
+			echo "$0: $name was not generated" >&2
+		fi
+		tmp= ; out_max=
+	done
 fi
 
-#Remove gzipped files
-rm -f \
-  $DIR/fonts/*.gz \
-  $DIR/sdkjs/common/AllFonts.js.gz \
-  $DIR/sdkjs/common/Images/*.gz \
-  $DIR/sdkjs/slide/themes/themes.js.gz
+# The themes are made with the converter, which reads the new fonts from its
+# folder, and the js caches run the editor scripts: both as ds as well.
+# shellcheck disable=SC2016
+as_ds sh -c '
+	dir=$1
+	stage=$2
+	bin="$dir/server/FileConverter/bin"
+	export LD_LIBRARY_PATH="$bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+	echo -n Generating presentation themes, please wait...
+	"$dir/server/tools/allthemesgen" \
+	  --converter-dir="$bin" \
+	  --src="$dir/sdkjs/slide/themes" \
+	  --output="$dir/sdkjs/common/Images"
+
+	"$dir/server/tools/allthemesgen" \
+	  --converter-dir="$bin" \
+	  --src="$dir/sdkjs/slide/themes" \
+	  --output="$dir/sdkjs/common/Images" \
+	  --postfix="ios" \
+	  --params="280,224"
+
+	"$dir/server/tools/allthemesgen" \
+	  --converter-dir="$bin" \
+	  --src="$dir/sdkjs/slide/themes" \
+	  --output="$dir/sdkjs/common/Images" \
+	  --postfix="android" \
+	  --params="280,224"
+	echo Done
+
+	echo -n Generating js caches, please wait...
+	"$bin/x2t" -create-js-cache
+	echo Done
+
+	# Remove gzipped files
+	rm -f \
+	  "$dir"/fonts/*.gz \
+	  "$dir/sdkjs/common/AllFonts.js.gz" \
+	  "$dir"/sdkjs/common/Images/*.gz \
+	  "$dir/sdkjs/slide/themes/themes.js.gz"
+
+	if [ -e "$stage/.closed" ]; then
+		chmod -R a-w "$dir/sdkjs" "$dir/fonts"
+	fi
+' sh "$DIR" "$STAGE"
 
 #Restart web-site and converter
 if [ "$ONLYOFFICE_DATA_CONTAINER" != "true" ]; then
