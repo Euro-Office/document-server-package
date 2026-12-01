@@ -38,19 +38,27 @@ NGINX_CONF=/etc/M4_DS_PREFIX/nginx/ds.conf
 LOCAL_CONF=/etc/M4_DS_PREFIX/local.json
 SECURE_LINK_SECRET=${SECURE_LINK_SECRET:-$(tr -dc A-Za-z0-9 </dev/urandom | head -c 20)}
 
-# The secret goes to sed and json on stdin, not in their arguments: other
+# The secret goes to json and sed on stdin, not in their arguments: other
 # users of the host can read the arguments of a running process. printf is a
 # shell builtin, so it has no argument list of its own.
-printf '%s\n' "s,\(set \+\$secure_link_secret\).*,\1 ${SECURE_LINK_SECRET};," \
-	| sed -f /dev/stdin -i ${NGINX_CONF}
 
+# local.json comes first. If it cannot be updated, nginx keeps the old secret
+# too, so the two still match, and the script stops with an error.
 # --merge replaces the whole "storage" key with the object from stdin.
 LOCAL_CONF_TMP=$(mktemp "${LOCAL_CONF}.XXXXXX") || exit 1
 if { cat ${LOCAL_CONF}; printf '{"storage":{"fs":{"secretString":"%s"}}}\n' "${SECURE_LINK_SECRET}"; } \
-	| /var/www/M4_DS_PREFIX/npm/json -q --merge > "${LOCAL_CONF_TMP}" && [ -s "${LOCAL_CONF_TMP}" ]; then
-	cat "${LOCAL_CONF_TMP}" > ${LOCAL_CONF} && chown ds:ds $LOCAL_CONF
+	| /var/www/M4_DS_PREFIX/npm/json -q --merge > "${LOCAL_CONF_TMP}" && [ -s "${LOCAL_CONF_TMP}" ] \
+	&& cat "${LOCAL_CONF_TMP}" > ${LOCAL_CONF}; then
+	rm -f "${LOCAL_CONF_TMP}"
+	chown ds:ds $LOCAL_CONF
+else
+	rm -f "${LOCAL_CONF_TMP}"
+	echo "$0: could not write the secure link secret to ${LOCAL_CONF}; ${NGINX_CONF} was not changed" >&2
+	exit 1
 fi
-rm -f "${LOCAL_CONF_TMP}"
+
+printf '%s\n' "s,\(set \+\$secure_link_secret\).*,\1 ${SECURE_LINK_SECRET};," \
+	| sed -f /dev/stdin -i ${NGINX_CONF}
 
 if [ "$RESTART_CONDITION" != "false" ]; then
   if pgrep -x ""systemd"" >/dev/null; then
