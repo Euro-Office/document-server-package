@@ -35,6 +35,8 @@ as_ds() {
 		return 1
 	fi
 	# fd 3: the caller's output, fd 4: the exit status, fd 5: the caller's errors.
+	# The status starts empty: when a redirection below fails, that counts as a failure.
+	ds_status=
 	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; echo "$?" >&4; } 2>&1 >&3 3>&- \
 		| cat >&5; } 3>&1 | { pass_on >&3 || echo 1 >&4; }; } 4>&1 ); } 3>&1 5>&2
 	case $ds_status in
@@ -115,9 +117,10 @@ as_ds sh -c '
 # ds wrote these three into its own folder. The converter reads them from its
 # folder, which belongs to root, so root copies them there, but only while no
 # one else can change that folder or a folder above it. Both paths are checked:
-# the one written above and the folder's real path, without links. The copy
-# goes to the real path. Each file is read as ds, must be a plain file of a sane
-# size, and replaces the old one by a rename.
+# the one written above and the folder's real path, without links. Folders
+# that only a link in between passes through are not on either path and are
+# not checked. The copy goes to the real path. Each file is read as ds, must
+# be a plain file of a sane size, and replaces the old one by a rename.
 dest=$BIN
 if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1; then
 	if ! root_only "$BIN" -L; then
