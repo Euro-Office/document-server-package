@@ -380,6 +380,17 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 		do
 			if [ -e "$f" ]; then chown root:root "$f"; fi
 		done
+		# The webroot of documentserver-letsencrypt.sh belongs to root as well:
+		# certbot runs as root, writes there and gives the folders it makes to
+		# the owner of the webroot. The chown above handed it to ds, so it is
+		# made again, empty and root's; certbot makes what it needs in it. The
+		# old one goes into a folder only root can open before it is removed.
+		if [ -e "$DIR/letsencrypt" ] || [ -L "$DIR/letsencrypt" ]; then
+			old_webroot=$(mktemp -d "$DIR/.letsencrypt.XXXXXX")
+			mv -- "$DIR/letsencrypt" "$old_webroot/"
+			rm -rf -- "$old_webroot" || true
+			mkdir -m 0755 "$DIR/letsencrypt"
+		fi
 		chown ds:ds "$CONF_DIR"/*.json
 
 		getent group onlyoffice >/dev/null && { DATA_OWNER="onlyoffice:onlyoffice"; usermod -aG onlyoffice ds; } || DATA_OWNER="ds:ds"
