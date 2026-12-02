@@ -116,7 +116,7 @@ reset() {
 }
 
 # The caller has more files open than 0 to 2.
-run() { PATH="$root/stubs:$PATH" timeout 120 sh "${1:-$script}" true < "$input" > /dev/null 2>&1 3< "$input" 6< "$input" 9< "$input"; }
+run() { PATH="$root/stubs:$PATH" timeout 120 sh "${1:-$script}" true < "$input" > /dev/null 2>&1 3< "$input" 4< "$input" 5< "$input" 6< "$input" 7< "$input" 8< "$input" 9< "$input"; }
 stages() { find /tmp -maxdepth 1 -name 'allfonts.*' 2> /dev/null | wc -l; }
 stages_before=$(stages)
 
@@ -171,6 +171,17 @@ if [ -n "$as_root_with_ds" ]; then
     ok "the converter's font files belong to root, readable for all"
   else
     bad "the converter's font files: $(stat -c '%n %U:%G %a' "$bin/AllFonts.js" "$bin/font_selection.bin" | tr '\n' ' ')"
+  fi
+
+  # The caller's error output is closed and the environment holds an old
+  # status: a step that could not start counts as failed, not as done.
+  reset
+  status=0
+  ds_status=0 PATH="$root/stubs:$PATH" timeout 120 sh "$script" true < "$input" > /dev/null 2>&- || status=$?
+  if [ "$status" -ne 0 ] || [ "$(wc -l < "$runs")" -eq 5 ]; then
+    ok "error output closed: the run fails or every generator ran (exit $status)"
+  else
+    bad "error output closed: exit 0 although only $(wc -l < "$runs") generators ran"
   fi
 
   # An output in sdkjs that is a link to a file of another user: that file keeps
