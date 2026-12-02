@@ -55,17 +55,19 @@ printf 'set $cache_tag "%s";\n' "$HASH" > /etc/nginx/includes/ds-cache.conf
 
 API_PATH="/var/www/M4_DS_PREFIX/web-apps/apps/api/documents/api.js"
 
-# api.js and its folder belong to ds. root must not write there itself: ds
-# could put a link in place of the file, and root would write through it. So
-# the file is written as ds, who can reach only what ds may change anyway.
-# Without a ds account (an image build stage) there is nobody to guard against.
+# api.js and its folder belong to ds, so the file is written as ds, in a
+# session of its own, without the caller's terminal. Without a ds account (an
+# image build stage) or when the caller is not root, the caller writes it.
 as_ds() {
 	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
 		"$@"
+	elif ! command -v setsid > /dev/null 2>&1; then
+		echo "$0: needs setsid (util-linux) to write api.js as ds" >&2
+		return 1
 	elif command -v runuser > /dev/null 2>&1; then
-		runuser -u ds -- "$@"
+		setsid -w runuser -u ds -- "$@"
 	elif command -v setpriv > /dev/null 2>&1; then
-		setpriv --reuid ds --regid ds --init-groups -- "$@"
+		setsid -w setpriv --reuid ds --regid ds --init-groups -- "$@"
 	else
 		echo "$0: needs runuser or setpriv (util-linux) to write api.js as ds" >&2
 		return 1
