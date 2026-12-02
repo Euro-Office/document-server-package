@@ -20,6 +20,9 @@ mkdir -p "$bin" "$tools" "$www/sdkjs/common/Images" "$www/sdkjs/slide/themes" "$
   "$www/fonts" "$www/core-fonts" "$root/Data/custom-fonts" "$root/stubs"
 runs="$root/runs"
 sids="$root/sids"
+fds="$root/fds"
+input="$root/input"
+: > "$input"
 
 as_root_with_ds=
 no_switch=
@@ -38,6 +41,7 @@ cat > "$tools/allfontsgen" <<EOF
 #!/bin/sh
 echo "allfontsgen \$(id -un)" >> "$runs"
 cut -d' ' -f6 /proc/\$\$/stat >> "$sids"
+echo "\$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$(readlink /proc/\$\$/fd/2)" >> "$fds"
 for a in "\$@"; do
   case "\$a" in
     --allfonts-web=*) web=\${a#*=} ;;
@@ -53,8 +57,9 @@ echo selection > "\$sel"
 echo fonts-log > "\$(dirname "\$sel")/fonts.log"
 echo thumb > "\$img/fonts_thumbnail.png"
 echo font > "\$out/000"
-# Marker files make the stub leave a link or a pipe among its outputs.
-[ ! -e "$root/link-stage" ] || ln -sf "$root/secret" "\$(dirname "\$sel")/fonts.log"
+# Marker files make the stub leave a link, a pipe or a larger file among its outputs.
+[ ! -e "$root/link-stage" ] || ln -sf "$root/root-only" "\$(dirname "\$sel")/fonts.log"
+[ ! -e "$root/big-stage" ] || echo fonts-log-0 > "\$(dirname "\$sel")/fonts.log"
 [ ! -e "$root/pipe-stage" ] || { rm -f "\$(dirname "\$sel")/fonts.log"; mkfifo "\$(dirname "\$sel")/fonts.log"; }
 exit 0
 EOF
@@ -70,6 +75,7 @@ cat > "$bin/x2t" <<EOF
 #!/bin/sh
 echo "x2t \$(id -un) \$*" >> "$runs"
 cut -d' ' -f6 /proc/\$\$/stat >> "$sids"
+echo "\$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$(readlink /proc/\$\$/fd/2)" >> "$fds"
 echo cache > "$www/sdkjs/word/sdk-all.cache"
 EOF
 for stub in pgrep systemctl supervisorctl documentserver-flush-cache.sh; do
@@ -81,14 +87,19 @@ script="$root/generate-allfonts.sh"
 sed -e "s|/var/www/M4_DS_PREFIX|$www|g" \
   common/documentserver/bin/documentserver-generate-allfonts.sh.m4 > "$script"
 chmod 755 "$script"
+# The same script with a size limit of 10 bytes for the converter's files.
+small="$root/generate-allfonts-small.sh"
+sed -e 's/^MAX_SIZE=.*/MAX_SIZE=10/' "$script" > "$small"
+grep -qx 'MAX_SIZE=10' "$small" || { echo "::error::no MAX_SIZE line in the script"; exit 1; }
 
 fail=0
 ok() { echo "ok   $1"; }
 bad() { echo "::error::$1"; fail=1; }
 
 reset() {
-  rm -rf "$runs" "$sids" "$root/link-stage" "$root/pipe-stage" "$bin/AllFonts.js" "$bin/font_selection.bin" "$bin/fonts.log"
-  : > "$runs"; chmod 666 "$runs"; : > "$sids"; chmod 666 "$sids"
+  rm -rf "$runs" "$sids" "$fds" "$root/link-stage" "$root/pipe-stage" "$root/big-stage" \
+    "$bin/AllFonts.js" "$bin/font_selection.bin" "$bin/fonts.log"
+  : > "$runs"; chmod 666 "$runs"; : > "$sids"; chmod 666 "$sids"; : > "$fds"; chmod 666 "$fds"
   if [ -n "$as_root_with_ds" ]; then
     # As the packages install it: the tree and the converter's folder belong to
     # root, sdkjs and fonts to ds.
@@ -98,7 +109,7 @@ reset() {
   fi
 }
 
-run() { PATH="$root/stubs:$PATH" timeout 120 sh "$script" true > /dev/null 2>&1; }
+run() { PATH="$root/stubs:$PATH" timeout 120 sh "${1:-$script}" true < "$input" > /dev/null 2>&1; }
 stages() { find /tmp -maxdepth 1 -name 'allfonts.*' 2> /dev/null | wc -l; }
 stages_before=$(stages)
 
@@ -142,6 +153,11 @@ if [ -n "$as_root_with_ds" ]; then
   else
     bad "a generator ran in the caller's session"
   fi
+  if [ -s "$fds" ] && ! grep -qv '^/dev/null pipe:\[[0-9]*\] pipe:\[[0-9]*\]$' "$fds"; then
+    ok "the generators read /dev/null and write into pipes, not into the caller's files"
+  else
+    bad "a generator got the caller's files: $(sort -u "$fds" | tr '\n' ' ')"
+  fi
 
   if [ "$(stat -c '%U:%G %a' "$bin/AllFonts.js")" = "root:root 644" ] \
      && [ "$(stat -c '%U:%G %a' "$bin/font_selection.bin")" = "root:root 644" ]; then
@@ -150,8 +166,8 @@ if [ -n "$as_root_with_ds" ]; then
     bad "the converter's font files: $(stat -c '%n %U:%G %a' "$bin/AllFonts.js" "$bin/font_selection.bin" | tr '\n' ' ')"
   fi
 
-  # An output in sdkjs that is a link: the file it points to, which ds may not
-  # change, keeps its content.
+  # An output in sdkjs that is a link to a file of another user: that file keeps
+  # its content.
   reset
   other="$root/other"
   echo original > "$other"; chmod 644 "$other"
@@ -164,20 +180,20 @@ if [ -n "$as_root_with_ds" ]; then
   fi
   rm -f "$www/sdkjs/common/AllFonts.js"
 
-  # An output of the generators that links to a file only root may read is not
-  # copied, and nothing is left behind.
+  # An output of the generators that is a link to a file of root is not copied,
+  # and nothing is left behind.
   reset
-  echo "root only" > "$root/secret"; chmod 600 "$root/secret"
+  echo "root only" > "$root/root-only"; chmod 600 "$root/root-only"
   : > "$root/link-stage"
   run || true
   if ! grep -qs 'root only' "$bin/fonts.log"; then
-    ok "a link among the generated files does not copy a file of root"
+    ok "a link among the generated files is not copied"
   else
-    bad "a file only root may read was copied into the converter's folder"
+    bad "the file behind a link among the generated files was copied"
   fi
   if ls -A "$bin" | grep -q '^\.'; then bad "temporary files left after a file was not copied"; else ok "no temporary files left after a file was not copied"; fi
   if [ "$(stages)" = "$stages_before" ]; then ok "the generators' folder was removed after a file was not copied"; else bad "a folder of the generators was left in /tmp"; fi
-  rm -f "$root/secret"
+  rm -f "$root/root-only"
 
   # An output that is a pipe is not read: the run ends, the file is not copied.
   reset
@@ -189,8 +205,7 @@ if [ -n "$as_root_with_ds" ]; then
     bad "a pipe among the outputs: exit $status"
   fi
 
-  # The old file in the converter's folder is a link to a folder: it is
-  # replaced, nothing lands in that folder.
+  # The old AllFonts.js is a link to a folder: the new file takes its place.
   reset
   mkdir "$root/elsewhere"
   ln -s "$root/elsewhere" "$bin/AllFonts.js"
@@ -198,7 +213,7 @@ if [ -n "$as_root_with_ds" ]; then
   if [ -f "$bin/AllFonts.js" ] && [ ! -L "$bin/AllFonts.js" ] && [ -z "$(ls -A "$root/elsewhere")" ]; then
     ok "a link to a folder in place of AllFonts.js is replaced"
   else
-    bad "a file was put into the folder a link in the converter's folder points to"
+    bad "the link to a folder in place of AllFonts.js was followed"
   fi
   rm -rf "$root/elsewhere"
 
@@ -215,22 +230,70 @@ if [ -n "$as_root_with_ds" ]; then
     fi
     chown root "$writable"
   done
+  for mode in 775 757; do
+    reset
+    chmod "$mode" "$bin"
+    run || true
+    if [ ! -e "$bin/AllFonts.js" ]; then ok "nothing copied while the converter's folder has mode $mode"; else bad "files copied into a folder with mode $mode"; fi
+    chmod 755 "$bin"
+  done
+
+  # The converter's folder reached through a link: the files go to the real
+  # folder while every folder on its real path belongs to root alone, and
+  # nowhere when one of them belongs to ds.
+  for owner in root ds; do
+    reset
+    mkdir -p "$root/area/real"
+    mv "$www/server" "$root/area/real/server"; ln -s "$root/area/real/server" "$www/server"
+    chown "$owner" "$root/area"
+    run || true
+    if [ "$owner" = root ]; then
+      if [ "$(cat "$root/area/real/server/FileConverter/bin/AllFonts.js" 2> /dev/null)" = all-fonts ]; then
+        ok "converter's folder behind a link, real path of root: files copied"
+      else
+        bad "converter's folder behind a link, real path of root: files not copied"
+      fi
+    elif [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ]; then
+      ok "nothing copied while a folder on the real path belongs to ds"
+    else
+      bad "files copied while a folder on the real path belongs to ds"
+    fi
+    rm "$www/server"; mv "$root/area/real/server" "$www/server"; rm -rf "$root/area"
+  done
+
+  # A file larger than the limit is not copied, one of exactly the limit is.
   reset
-  chmod 775 "$bin"
+  : > "$root/big-stage"
+  run "$small" || true
+  if [ "$(cat "$bin/AllFonts.js")" = all-fonts ] && [ ! -e "$bin/fonts.log" ] \
+     && ! ls -A "$bin" | grep -q '^\.'; then
+    ok "a file over the size limit is not copied, one at the limit is"
+  else
+    bad "size limit: $(ls -A "$bin" | tr '\n' ' ')"
+  fi
+
+  # The new file cannot take the place of the old one (a folder with files in
+  # it): nothing temporary is left in the converter's folder.
+  reset
+  mkdir "$bin/AllFonts.js"; : > "$bin/AllFonts.js/keep"
   run || true
-  if [ ! -e "$bin/AllFonts.js" ]; then ok "nothing copied while the converter's folder is group-writable"; else bad "files copied into a group-writable folder"; fi
-  chmod 755 "$bin"
+  if [ -e "$bin/AllFonts.js/keep" ] && [ "$(cat "$bin/fonts.log")" = fonts-log ] && ! ls -A "$bin" | grep -q '^\.'; then
+    ok "a file that cannot be put in place leaves nothing behind"
+  else
+    bad "a file that could not be put in place: $(ls -A "$bin" | tr '\n' ' ')"
+  fi
+  rm -rf "$bin/AllFonts.js"
 
   # Without runuser and setpriv, or without setsid, root runs no generator.
   tools_dir="$root/tools-only"
   for missing in "runuser setpriv" "setsid"; do
     rm -rf "$tools_dir"; mkdir "$tools_dir"
-    for t in sh id mktemp cat chmod chown mv rm dirname stat head cut ln mkfifo echo find ls timeout runuser setpriv setsid; do
+    for t in sh id mktemp cat chmod chown mv rm dirname readlink stat head cut ln mkfifo echo find ls timeout runuser setpriv setsid; do
       case " $missing " in *" $t "*) continue ;; esac
       p=$(command -v "$t") && ln -s "$p" "$tools_dir/$t"
     done
     reset
-    status=0; PATH="$root/stubs:$tools_dir" timeout 120 sh "$script" true > /dev/null 2>&1 || status=$?
+    status=0; PATH="$root/stubs:$tools_dir" timeout 120 sh "$script" true < "$input" > /dev/null 2>&1 || status=$?
     if [ "$status" -ne 0 ] && [ ! -s "$runs" ] && [ ! -e "$bin/AllFonts.js" ]; then
       ok "without $missing: refused, no generator ran"
     else
@@ -256,6 +319,7 @@ else
 fi
 
 # ds reaches the script through sudo: the rules for ds are exactly these.
+# Comments are left out, but not #include and #includedir, which sudo reads.
 sudoers=common/documentserver/sudoers/documentserver
 expected='Defaults:ds env_reset,secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 Defaults:ds !requiretty
@@ -265,7 +329,7 @@ Cmnd_Alias DS_ROOT_SCRIPTS = \
   /usr/bin/documentserver-flush-cache.sh "", \
   /usr/bin/documentserver-restart.sh ""
 ds ALL=(root) NOPASSWD: DS_ROOT_SCRIPTS'
-if [ "$(grep -v -e '^#' -e '^[[:space:]]*$' "$sudoers")" = "$expected" ]; then
+if [ "$(grep -v -E -e '^#([^i]|$)' -e '^[[:space:]]*$' "$sudoers")" = "$expected" ]; then
   ok "sudo rules for ds unchanged: the font script with 'true' only"
 else
   bad "the sudo rules for ds changed; update this test only together with a review of them"
