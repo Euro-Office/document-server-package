@@ -66,3 +66,10 @@ jobs:
         run: |
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/log-folder-owner.sh
+
+
+      # The webroot cases need folders of root and of ds.
+      - name: Let's Encrypt script, as root with a ds account
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/letsencrypt-webroot.sh
