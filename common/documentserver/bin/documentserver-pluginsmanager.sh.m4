@@ -39,7 +39,7 @@ if [ "$RESTART_CONDITION" != "false" ]; then
 	if pgrep -x ""systemd"" >/dev/null; then
 		systemctl restart ds-docservice
 	elif pgrep -x ""supervisord"" >/dev/null; then
-		supervisorctl restart ds:docservice
+		supervisorctl restart docservice
 	fi
 	documentserver-flush-cache.sh
 fi
