@@ -17,8 +17,8 @@ BIN="$DIR/server/FileConverter/bin"
 # into its own folder, which belongs to root. Without a ds account (an image
 # build stage) or when the caller is not root, everything runs as the caller.
 # The ds processes get a session of their own and none of the caller's open
-# files: their input is /dev/null, their output goes through pipes that root
-# passes on.
+# files up to fd 9: their input is /dev/null, their output goes through pipes
+# that root passes on. A failed write on root's side counts as a failure.
 as_ds() {
 	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
 		"$@"
@@ -35,8 +35,22 @@ as_ds() {
 		return 1
 	fi
 	# fd 3: the caller's output, fd 4: the exit status, fd 5: the caller's errors.
-	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&-; echo "$?" >&4; } 2>&1 >&3 3>&- | cat >&5; } 3>&1 | cat >&3; } 4>&1 ); } 3>&1 5>&2
-	return "${ds_status:-1}"
+	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; echo "$?" >&4; } 2>&1 >&3 3>&- \
+		| cat >&5; } 3>&1 | { pass_on >&3 || echo 1 >&4; }; } 4>&1 ); } 3>&1 5>&2
+	case $ds_status in
+		'' | *[!0-9]* ) return 1 ;;
+	esac
+	return "$ds_status"
+}
+
+# Root passes the output of ds on, at most $out_max bytes when that is set.
+out_max=
+pass_on() {
+	if [ -n "$out_max" ]; then
+		head -c "$out_max"
+	else
+		cat
+	fi
 }
 
 # Whether the folder $1 and every folder above it belong to root and only root
@@ -119,8 +133,9 @@ if [ -z "$dest" ]; then
 else
 	for name in AllFonts.js font_selection.bin fonts.log; do
 		tmp=$(mktemp "$dest/.$name.XXXXXX") || { tmp= ; continue; }
+		out_max=$((MAX_SIZE + 1))
 		# shellcheck disable=SC2016
-		if as_ds sh -c '[ -f "$1" ] && head -c "$2" "$1"' sh "$STAGE/$name" "$((MAX_SIZE + 1))" > "$tmp" 2> /dev/null \
+		if as_ds sh -c '[ -f "$1" ] && head -c "$2" "$1"' sh "$STAGE/$name" "$out_max" > "$tmp" 2> /dev/null \
 		   && [ "$(stat -c %s "$tmp")" -le "$MAX_SIZE" ]; then
 			chmod 644 "$tmp"
 			mv -fT "$tmp" "$dest/$name" || rm -f "$tmp"
@@ -128,7 +143,7 @@ else
 			rm -f "$tmp"
 			echo "$0: $name was not generated" >&2
 		fi
-		tmp=
+		tmp= ; out_max=
 	done
 fi
 
