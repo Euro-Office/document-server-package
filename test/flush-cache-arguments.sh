@@ -32,15 +32,16 @@ sed -e "s|/etc/nginx|$root/etc/nginx|g" -e "s|/var/www/M4_DS_PREFIX|$root/www|g"
 for stub in pgrep service systemctl; do
   printf '#!/bin/sh\nexit 1\n' > "$root/bin/$stub"
 done
-# sed writes api.js; this one first notes the session it runs in and what its
-# input and its error output are.
-printf '#!/bin/sh\ncut -d" " -f6 /proc/$$/stat > "%s"\necho "$(readlink /proc/$$/fd/0) $(readlink /proc/$$/fd/2)" > "%s"\nexec "%s" "$@"\n' \
+# sed writes api.js; this one first notes the session it runs in, what its
+# input and its error output are, and which of the fds 3 to 9 it got.
+printf '#!/bin/sh\nopen=; for n in 3 4 5 6 7 8 9; do [ ! -e /proc/$$/fd/$n ] || open="$open $n"; done\ncut -d" " -f6 /proc/$$/stat > "%s"\necho "$(readlink /proc/$$/fd/0) $(readlink /proc/$$/fd/2) open:$open" > "%s"\nexec "%s" "$@"\n' \
   "$root/sid" "$root/fds" "$(command -v sed)" > "$root/bin/sed"
 chmod +x "$root"/bin/* "$script"
 
 fail=0
 shell=sh
-run() { PATH="$root/bin:$PATH" $shell "$script" "$@" < "$input" > /dev/null 2>&1; }
+# The caller has more files open than 0 to 2.
+run() { PATH="$root/bin:$PATH" $shell "$script" "$@" < "$input" > /dev/null 2>&1 3< "$input" 6< "$input" 9< "$input"; }
 
 refused() {
   local label=$1; shift
@@ -148,7 +149,7 @@ if [ -n "$as_root_with_ds" ]; then
   else
     echo "::error::as root: api.js written in the caller's session"; fail=1
   fi
-  if grep -qx '/dev/null pipe:\[[0-9]*\]' "$root/fds"; then
+  if grep -qx '/dev/null pipe:\[[0-9]*\] open:' "$root/fds"; then
     echo "ok   as root: api.js written with input from /dev/null and errors into a pipe"
   else
     echo "::error::as root: api.js written with the caller's files: $(cat "$root/fds")"; fail=1
