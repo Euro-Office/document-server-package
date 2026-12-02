@@ -16,21 +16,27 @@ BIN="$DIR/server/FileConverter/bin"
 # they run as ds, and root only puts the three files that the converter reads
 # into its own folder, which belongs to root. Without a ds account (an image
 # build stage) or when the caller is not root, everything runs as the caller.
-# The ds processes get a session of their own, without the caller's terminal.
+# The ds processes get a session of their own and none of the caller's open
+# files: their input is /dev/null, their output goes through pipes that root
+# passes on.
 as_ds() {
 	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
 		"$@"
+		return
 	elif ! command -v setsid > /dev/null 2>&1; then
 		echo "$0: needs setsid (util-linux) to run the generators as ds" >&2
 		return 1
 	elif command -v runuser > /dev/null 2>&1; then
-		setsid -w runuser -u ds -- "$@"
+		set -- setsid -w runuser -u ds -- "$@"
 	elif command -v setpriv > /dev/null 2>&1; then
-		setsid -w setpriv --reuid ds --regid ds --init-groups -- "$@"
+		set -- setsid -w setpriv --reuid ds --regid ds --init-groups -- "$@"
 	else
 		echo "$0: needs runuser or setpriv (util-linux) to run the generators as ds" >&2
 		return 1
 	fi
+	# fd 3: the caller's output, fd 4: the exit status, fd 5: the caller's errors.
+	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&-; echo "$?" >&4; } 2>&1 >&3 3>&- | cat >&5; } 3>&1 | cat >&3; } 4>&1 ); } 3>&1 5>&2
+	return "${ds_status:-1}"
 }
 
 # The largest file that is copied into the converter's folder.

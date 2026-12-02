@@ -1,8 +1,7 @@
 #!/bin/sh
 
 # root runs this script, and the ds account may start it through sudo. Every
-# value from the command line is checked before it is used, because the cache
-# tag ends up in an nginx include file and in a sed expression.
+# value from the command line is checked before it is used.
 
 # The character tests below mean ASCII, whatever locale the caller has.
 LC_ALL=C
@@ -56,22 +55,28 @@ printf 'set $cache_tag "%s";\n' "$HASH" > /etc/nginx/includes/ds-cache.conf
 API_PATH="/var/www/M4_DS_PREFIX/web-apps/apps/api/documents/api.js"
 
 # api.js and its folder belong to ds, so the file is written as ds, in a
-# session of its own, without the caller's terminal. Without a ds account (an
-# image build stage) or when the caller is not root, the caller writes it.
+# session of its own and with none of the caller's open files: its input is
+# /dev/null, its messages go through a pipe that root passes on. Without a ds
+# account (an image build stage) or when the caller is not root, the caller
+# writes it.
 as_ds() {
 	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
 		"$@"
+		return
 	elif ! command -v setsid > /dev/null 2>&1; then
 		echo "$0: needs setsid (util-linux) to write api.js as ds" >&2
 		return 1
 	elif command -v runuser > /dev/null 2>&1; then
-		setsid -w runuser -u ds -- "$@"
+		set -- setsid -w runuser -u ds -- "$@"
 	elif command -v setpriv > /dev/null 2>&1; then
-		setsid -w setpriv --reuid ds --regid ds --init-groups -- "$@"
+		set -- setsid -w setpriv --reuid ds --regid ds --init-groups -- "$@"
 	else
 		echo "$0: needs runuser or setpriv (util-linux) to write api.js as ds" >&2
 		return 1
 	fi
+	# fd 3: the caller's output, fd 4: the exit status, fd 5: the caller's errors.
+	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&-; echo "$?" >&4; } 2>&1 >&3 3>&- | cat >&5; } 3>&1 | cat >&3; } 4>&1 ); } 3>&1 5>&2
+	return "${ds_status:-1}"
 }
 
 # Writes into the existing file, so that it keeps its owner and mode. Where the
