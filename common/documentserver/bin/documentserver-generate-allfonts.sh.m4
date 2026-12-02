@@ -42,7 +42,19 @@ as_ds() {
 # The largest file that is copied into the converter's folder.
 MAX_SIZE=268435456
 
+# What is left of a run that stops early is removed: the folder of the
+# generators (as ds, it is theirs) and a file root has not moved into place.
+STAGE=
+tmp=
+cleanup() {
+	[ -z "$tmp" ] || rm -f "$tmp"
+	[ -z "$STAGE" ] || as_ds rm -rf "$STAGE"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
 STAGE=$(as_ds mktemp -d /tmp/allfonts.XXXXXXXX) || {
+	STAGE=
 	echo "$0: could not make a folder for the converter's font files" >&2
 	exit 1
 }
@@ -73,35 +85,37 @@ as_ds sh -c '
 
 # ds wrote these three into its own folder. The converter reads them from its
 # folder, which belongs to root, so root copies them there, but only while no
-# one else can change that folder or a folder above it. Each file is read as
-# ds, must be a plain file of a sane size, and replaces the old one by a
-# rename.
-BIN_OK=1
+# one else can change that folder or a folder above it. The check and the copy
+# both go by the folder's real path, without links. Each file is read as ds,
+# must be a plain file of a sane size, and replaces the old one by a rename.
+dest=$BIN
 if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1; then
 	path=$BIN
-	while :; do
-		case "$(stat -L -c '%u %A' "$path" 2> /dev/null)" in
+	dest=$(readlink -e -- "$BIN") && path=$dest
+	while [ -n "$dest" ]; do
+		case "$(stat -c '%u %A' "$path" 2> /dev/null)" in
 			0\ d????-??-? | 0\ d????????t ) ;;
-			* ) BIN_OK= ; break ;;
+			* ) dest= ; break ;;
 		esac
 		[ "$path" != / ] || break
 		path=$(dirname "$path")
 	done
 fi
-if [ -z "$BIN_OK" ]; then
-	echo "$0: $BIN can be changed by others than root, the converter's font files were not updated" >&2
+if [ -z "$dest" ]; then
+	echo "$0: $path must exist, belong to root and be writable for root only; the converter's font files were not updated" >&2
 else
 	for name in AllFonts.js font_selection.bin fonts.log; do
-		tmp=$(mktemp "$BIN/.$name.XXXXXX") || continue
+		tmp=$(mktemp "$dest/.$name.XXXXXX") || { tmp= ; continue; }
 		# shellcheck disable=SC2016
 		if as_ds sh -c '[ -f "$1" ] && head -c "$2" "$1"' sh "$STAGE/$name" "$((MAX_SIZE + 1))" > "$tmp" 2> /dev/null \
 		   && [ "$(stat -c %s "$tmp")" -le "$MAX_SIZE" ]; then
 			chmod 644 "$tmp"
-			mv -fT "$tmp" "$BIN/$name" || rm -f "$tmp"
+			mv -fT "$tmp" "$dest/$name" || rm -f "$tmp"
 		else
 			rm -f "$tmp"
 			echo "$0: $name was not generated" >&2
 		fi
+		tmp=
 	done
 fi
 
@@ -149,7 +163,6 @@ as_ds sh -c '
 	if [ -e "$stage/.closed" ]; then
 		chmod -R a-w "$dir/sdkjs" "$dir/fonts"
 	fi
-	rm -rf "$stage"
 ' sh "$DIR" "$STAGE"
 
 #Restart web-site and converter
