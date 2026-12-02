@@ -44,3 +44,10 @@ jobs:
         run: |
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/generate-allfonts-as-ds.sh
+
+      # Where runuser is missing, both scripts switch to ds with setpriv.
+      - name: Scripts that root runs, with setpriv in place of runuser
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/without-runuser.sh bash test/flush-cache-arguments.sh
+          sudo bash test/without-runuser.sh bash test/generate-allfonts-as-ds.sh
