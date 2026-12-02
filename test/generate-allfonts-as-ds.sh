@@ -177,7 +177,8 @@ if [ -n "$as_root_with_ds" ]; then
   # status: a step that could not start counts as failed, not as done.
   reset
   status=0
-  ds_status=0 PATH="$root/stubs:$PATH" timeout 120 sh "$script" true < "$input" > /dev/null 2>&- || status=$?
+  # Some timeout builds reopen a closed fd 2, so close it after timeout starts.
+  ds_status=0 PATH="$root/stubs:$PATH" timeout 120 sh -c 'exec 2>&-; exec sh "$0" "$@"' "$script" true < "$input" > /dev/null || status=$?
   if [ "$status" -ne 0 ] || [ "$(wc -l < "$runs")" -eq 5 ]; then
     ok "error output closed: the run fails or every generator ran (exit $status)"
   else
