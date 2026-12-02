@@ -41,7 +41,8 @@ cat > "$tools/allfontsgen" <<EOF
 #!/bin/sh
 echo "allfontsgen \$(id -un)" >> "$runs"
 cut -d' ' -f6 /proc/\$\$/stat >> "$sids"
-echo "\$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$(readlink /proc/\$\$/fd/2)" >> "$fds"
+open=; for n in 3 4 5 6 7 8 9; do [ ! -e /proc/\$\$/fd/\$n ] || open="\$open \$n"; done
+echo "\$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$(readlink /proc/\$\$/fd/2) open:\$open" >> "$fds"
 for a in "\$@"; do
   case "\$a" in
     --allfonts-web=*) web=\${a#*=} ;;
@@ -61,6 +62,10 @@ echo font > "\$out/000"
 [ ! -e "$root/link-stage" ] || ln -sf "$root/root-only" "\$(dirname "\$sel")/fonts.log"
 [ ! -e "$root/big-stage" ] || echo fonts-log-0 > "\$(dirname "\$sel")/fonts.log"
 [ ! -e "$root/pipe-stage" ] || { rm -f "\$(dirname "\$sel")/fonts.log"; mkfifo "\$(dirname "\$sel")/fonts.log"; }
+if [ -e "$root/full-stage" ]; then
+  ulimit -S -f unlimited
+  head -c 2000 /dev/zero > "\$all"
+fi
 exit 0
 EOF
 cat > "$tools/allthemesgen" <<EOF
@@ -75,7 +80,8 @@ cat > "$bin/x2t" <<EOF
 #!/bin/sh
 echo "x2t \$(id -un) \$*" >> "$runs"
 cut -d' ' -f6 /proc/\$\$/stat >> "$sids"
-echo "\$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$(readlink /proc/\$\$/fd/2)" >> "$fds"
+open=; for n in 3 4 5 6 7 8 9; do [ ! -e /proc/\$\$/fd/\$n ] || open="\$open \$n"; done
+echo "\$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$(readlink /proc/\$\$/fd/2) open:\$open" >> "$fds"
 echo cache > "$www/sdkjs/word/sdk-all.cache"
 EOF
 for stub in pgrep systemctl supervisorctl documentserver-flush-cache.sh; do
@@ -97,7 +103,7 @@ ok() { echo "ok   $1"; }
 bad() { echo "::error::$1"; fail=1; }
 
 reset() {
-  rm -rf "$runs" "$sids" "$fds" "$root/link-stage" "$root/pipe-stage" "$root/big-stage" \
+  rm -rf "$runs" "$sids" "$fds" "$root/link-stage" "$root/pipe-stage" "$root/big-stage" "$root/full-stage" \
     "$bin/AllFonts.js" "$bin/font_selection.bin" "$bin/fonts.log"
   : > "$runs"; chmod 666 "$runs"; : > "$sids"; chmod 666 "$sids"; : > "$fds"; chmod 666 "$fds"
   if [ -n "$as_root_with_ds" ]; then
@@ -109,7 +115,8 @@ reset() {
   fi
 }
 
-run() { PATH="$root/stubs:$PATH" timeout 120 sh "${1:-$script}" true < "$input" > /dev/null 2>&1; }
+# The caller has more files open than 0 to 2.
+run() { PATH="$root/stubs:$PATH" timeout 120 sh "${1:-$script}" true < "$input" > /dev/null 2>&1 3< "$input" 6< "$input" 9< "$input"; }
 stages() { find /tmp -maxdepth 1 -name 'allfonts.*' 2> /dev/null | wc -l; }
 stages_before=$(stages)
 
@@ -153,7 +160,7 @@ if [ -n "$as_root_with_ds" ]; then
   else
     bad "a generator ran in the caller's session"
   fi
-  if [ -s "$fds" ] && ! grep -qv '^/dev/null pipe:\[[0-9]*\] pipe:\[[0-9]*\]$' "$fds"; then
+  if [ -s "$fds" ] && ! grep -qv '^/dev/null pipe:\[[0-9]*\] pipe:\[[0-9]*\] open:$' "$fds"; then
     ok "the generators read /dev/null and write into pipes, not into the caller's files"
   else
     bad "a generator got the caller's files: $(sort -u "$fds" | tr '\n' ' ')"
@@ -239,13 +246,16 @@ if [ -n "$as_root_with_ds" ]; then
   done
 
   # The converter's folder reached through a link: the files go to the real
-  # folder while every folder on its real path belongs to root alone, and
-  # nowhere when one of them belongs to ds.
-  for owner in root ds; do
+  # folder while every folder on its real path and on the path as written
+  # belongs to root alone, and nowhere when one of them belongs to ds.
+  for owner in root ds written; do
     reset
     mkdir -p "$root/area/real"
     mv "$www/server" "$root/area/real/server"; ln -s "$root/area/real/server" "$www/server"
-    chown "$owner" "$root/area"
+    case "$owner" in
+      written) chown ds "$www" ;;
+      *) chown "$owner" "$root/area" ;;
+    esac
     run || true
     if [ "$owner" = root ]; then
       if [ "$(cat "$root/area/real/server/FileConverter/bin/AllFonts.js" 2> /dev/null)" = all-fonts ]; then
@@ -254,9 +264,9 @@ if [ -n "$as_root_with_ds" ]; then
         bad "converter's folder behind a link, real path of root: files not copied"
       fi
     elif [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ]; then
-      ok "nothing copied while a folder on the real path belongs to ds"
+      ok "nothing copied while a folder on the $( [ "$owner" = ds ] && echo real || echo written ) path belongs to ds"
     else
-      bad "files copied while a folder on the real path belongs to ds"
+      bad "files copied while a folder on the $( [ "$owner" = ds ] && echo real || echo written ) path belongs to ds"
     fi
     rm "$www/server"; mv "$root/area/real/server" "$www/server"; rm -rf "$root/area"
   done
@@ -270,6 +280,17 @@ if [ -n "$as_root_with_ds" ]; then
     ok "a file over the size limit is not copied, one at the limit is"
   else
     bad "size limit: $(ls -A "$bin" | tr '\n' ' ')"
+  fi
+
+  # Root cannot write the whole file (here a limit on the file size, as with a
+  # full disk): the cut-off file is not put in place, nothing is left behind.
+  reset
+  : > "$root/full-stage"
+  (ulimit -S -f 1; run) || true
+  if [ ! -e "$bin/AllFonts.js" ] && [ "$(cat "$bin/fonts.log")" = fonts-log ] && ! ls -A "$bin" | grep -q '^\.'; then
+    ok "a file root could not write completely is not put in place"
+  else
+    bad "a file root could not write completely: $(ls -lA "$bin" | tr '\n' ' ')"
   fi
 
   # The new file cannot take the place of the old one (a folder with files in
