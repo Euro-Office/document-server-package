@@ -51,3 +51,9 @@ jobs:
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/without-runuser.sh bash test/flush-cache-arguments.sh
           sudo bash test/without-runuser.sh bash test/generate-allfonts-as-ds.sh
+
+      # The webroot cases need folders of root and of ds.
+      - name: Let's Encrypt script, as root with a ds account
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/letsencrypt-webroot.sh
