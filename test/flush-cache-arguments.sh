@@ -41,7 +41,7 @@ chmod +x "$root"/bin/* "$script"
 fail=0
 shell=sh
 # The caller has more files open than 0 to 2.
-run() { PATH="$root/bin:$PATH" $shell "$script" "$@" < "$input" > /dev/null 2>&1 3< "$input" 6< "$input" 9< "$input"; }
+run() { PATH="$root/bin:$PATH" $shell "$script" "$@" < "$input" > /dev/null 2>&1 3< "$input" 4< "$input" 5< "$input" 6< "$input" 7< "$input" 8< "$input" 9< "$input"; }
 
 refused() {
   local label=$1; shift
@@ -153,6 +153,15 @@ if [ -n "$as_root_with_ds" ]; then
     echo "ok   as root: api.js written with input from /dev/null and errors into a pipe"
   else
     echo "::error::as root: api.js written with the caller's files: $(cat "$root/fds")"; fail=1
+  fi
+  # The caller's error output is closed and the environment holds an old status:
+  # a step that could not start counts as failed, not as done.
+  rm -f "$api"; status=0
+  ds_status=0 PATH="$root/bin:$PATH" $shell "$script" -h abc -r false < "$input" > /dev/null 2>&- || status=$?
+  if [ "$status" -ne 0 ] || grep -qs '1.2.3-abc' "$api"; then
+    echo "ok   as root, error output closed: fails or writes api.js (exit $status)"
+  else
+    echo "::error::as root, error output closed: exit 0 without api.js"; fail=1
   fi
 
   # Without runuser and setpriv, or without setsid, root writes nothing.
