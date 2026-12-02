@@ -39,6 +39,21 @@ as_ds() {
 	return "${ds_status:-1}"
 }
 
+# Whether the folder $1 and every folder above it belong to root and only root
+# can write them. $2 is -L to follow links. When not, $path is the folder that
+# failed.
+root_only() {
+	path=$1
+	while :; do
+		case "$(stat ${2:+"$2"} -c '%u %A' "$path" 2> /dev/null)" in
+			0\ d????-??-? | 0\ d????????t ) ;;
+			* ) return 1 ;;
+		esac
+		[ "$path" != / ] || return 0
+		path=$(dirname "$path")
+	done
+}
+
 # The largest file that is copied into the converter's folder.
 MAX_SIZE=268435456
 
@@ -85,21 +100,19 @@ as_ds sh -c '
 
 # ds wrote these three into its own folder. The converter reads them from its
 # folder, which belongs to root, so root copies them there, but only while no
-# one else can change that folder or a folder above it. The check and the copy
-# both go by the folder's real path, without links. Each file is read as ds,
-# must be a plain file of a sane size, and replaces the old one by a rename.
+# one else can change that folder or a folder above it. Both paths are checked:
+# the one written above and the folder's real path, without links. The copy
+# goes to the real path. Each file is read as ds, must be a plain file of a sane
+# size, and replaces the old one by a rename.
 dest=$BIN
 if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1; then
-	path=$BIN
-	dest=$(readlink -e -- "$BIN") && path=$dest
-	while [ -n "$dest" ]; do
-		case "$(stat -c '%u %A' "$path" 2> /dev/null)" in
-			0\ d????-??-? | 0\ d????????t ) ;;
-			* ) dest= ; break ;;
-		esac
-		[ "$path" != / ] || break
-		path=$(dirname "$path")
-	done
+	if ! root_only "$BIN" -L; then
+		dest=
+	elif ! dest=$(readlink -e -- "$BIN"); then
+		dest= ; path=$BIN
+	elif ! root_only "$dest"; then
+		dest=
+	fi
 fi
 if [ -z "$dest" ]; then
 	echo "$0: $path must exist, belong to root and be writable for root only; the converter's font files were not updated" >&2
