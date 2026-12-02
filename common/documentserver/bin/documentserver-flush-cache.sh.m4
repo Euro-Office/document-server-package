@@ -75,6 +75,8 @@ as_ds() {
 		return 1
 	fi
 	# fd 3: the caller's output, fd 4: the exit status, fd 5: the caller's errors.
+	# The status starts empty: when a redirection below fails, that counts as a failure.
+	ds_status=
 	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; echo "$?" >&4; } 2>&1 >&3 3>&- \
 		| cat >&5; } 3>&1 | { cat >&3 || echo 1 >&4; }; } 4>&1 ); } 3>&1 5>&2
 	case $ds_status in
