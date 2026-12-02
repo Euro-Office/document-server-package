@@ -55,10 +55,10 @@ printf 'set $cache_tag "%s";\n' "$HASH" > /etc/nginx/includes/ds-cache.conf
 API_PATH="/var/www/M4_DS_PREFIX/web-apps/apps/api/documents/api.js"
 
 # api.js and its folder belong to ds, so the file is written as ds, in a
-# session of its own and with none of the caller's open files: its input is
-# /dev/null, its messages go through a pipe that root passes on. Without a ds
-# account (an image build stage) or when the caller is not root, the caller
-# writes it.
+# session of its own and with none of the caller's open files up to fd 9: its
+# input is /dev/null, its messages go through a pipe that root passes on, and a
+# failed write on root's side counts as a failure. Without a ds account (an
+# image build stage) or when the caller is not root, the caller writes it.
 as_ds() {
 	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
 		"$@"
@@ -75,8 +75,12 @@ as_ds() {
 		return 1
 	fi
 	# fd 3: the caller's output, fd 4: the exit status, fd 5: the caller's errors.
-	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&-; echo "$?" >&4; } 2>&1 >&3 3>&- | cat >&5; } 3>&1 | cat >&3; } 4>&1 ); } 3>&1 5>&2
-	return "${ds_status:-1}"
+	{ ds_status=$( { { { "$@" < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; echo "$?" >&4; } 2>&1 >&3 3>&- \
+		| cat >&5; } 3>&1 | { cat >&3 || echo 1 >&4; }; } 4>&1 ); } 3>&1 5>&2
+	case $ds_status in
+		'' | *[!0-9]* ) return 1 ;;
+	esac
+	return "$ds_status"
 }
 
 # Writes into the existing file, so that it keeps its owner and mode. Where the
