@@ -6,6 +6,21 @@ LETSENCRYPT_ROOT_DIR="/etc/letsencrypt/live"
 ROOT_DIR="M4_DS_ROOT/letsencrypt"
 NGINX_CONF_DIR="/etc/M4_DS_PREFIX/nginx"
 
+# Whether the folder $1 and every folder above it belong to root and only root
+# can write them, links not followed. When not, $path is the folder that
+# failed.
+root_only() {
+    path=$1
+    while :; do
+        case "$(stat -c '%u %A' -- "$path" 2> /dev/null)" in
+            0\ d????-??-? | 0\ d????????t ) ;;
+            * ) return 1 ;;
+        esac
+        [ "$path" != / ] || return 0
+        path=$(dirname -- "$path")
+    done
+}
+
 if [ "$#" -ge "2" ]; then
     LETS_ENCRYPT_MAIL="$1"
     LETS_ENCRYPT_DOMAIN="$2"
@@ -25,11 +40,32 @@ if [ "$#" -ge "2" ]; then
 
     DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
-    mkdir -p -- "$ROOT_DIR"
+    # certbot runs as root, writes into the webroot and gives the folders it
+    # makes there to the owner of the webroot. So the webroot and every
+    # folder above it must belong to root and be writable by root only, and
+    # certbot gets the webroot by its real path.
+    WEBROOT="$(readlink -m -- "$ROOT_DIR")"
+    if ! root_only "$(dirname -- "$WEBROOT")"; then
+        echo "Not changed: $path must belong to root and be writable by root only" >&2
+        exit 6
+    fi
+    [ -d "$WEBROOT" ] || mkdir -m 0755 -- "$WEBROOT"
+    if ! root_only "$WEBROOT"; then
+        echo "Not changed: $path must belong to root and be writable by root only" >&2
+        exit 6
+    fi
+    # What certbot left in .well-known is made again on the next run. If
+    # anything there is a link or not root's own, it goes.
+    WELL_KNOWN="$WEBROOT/.well-known"
+    if [ -e "$WELL_KNOWN" ] || [ -L "$WELL_KNOWN" ]; then
+        if [ -n "$(find -P "$WELL_KNOWN" \( -type l -o ! -user 0 -o -perm /022 \) -print -quit)" ]; then
+            rm -rf -- "$WELL_KNOWN"
+        fi
+    fi
 
     command -v certbot >/dev/null 2>&1 || { echo "certbot not found" >&2; exit 5; }
-    printf 'certbot certonly --expand --webroot -w %q --noninteractive --agree-tos --email %q -d %q\n' "$ROOT_DIR" "$LETS_ENCRYPT_MAIL" "$LETS_ENCRYPT_DOMAIN" > /var/log/le-start.log
-    certbot certonly --expand --webroot -w "$ROOT_DIR" --noninteractive --agree-tos --email "$LETS_ENCRYPT_MAIL" -d "$LETS_ENCRYPT_DOMAIN" 2>&1 | tee /var/log/le-new.log
+    printf 'certbot certonly --expand --webroot -w %q --noninteractive --agree-tos --email %q -d %q\n' "$WEBROOT" "$LETS_ENCRYPT_MAIL" "$LETS_ENCRYPT_DOMAIN" > /var/log/le-start.log
+    certbot certonly --expand --webroot -w "$WEBROOT" --noninteractive --agree-tos --email "$LETS_ENCRYPT_MAIL" -d "$LETS_ENCRYPT_DOMAIN" 2>&1 | tee /var/log/le-new.log
 
     if [ -f "$SSL_CERT" ] && [ -f "$SSL_KEY" ]; then
         if [ -f "${NGINX_CONF_DIR}/ds-ssl.conf.tmpl" ]; then
