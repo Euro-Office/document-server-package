@@ -13,7 +13,8 @@ trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/etc/nginx/includes" "$root/www/web-apps/apps/api/documents" "$root/bin"
 api="$root/www/web-apps/apps/api/documents/api.js"
 conf="$root/etc/nginx/includes/ds-cache.conf"
-marker="$root/marker"
+input="$root/input"
+: > "$input"
 printf "const ver = '/1.2.3-{{HASH_POSTFIX}}';\n" > "$api.tpl"
 
 # As root with a ds account the script writes api.js as ds, so the folder is
@@ -31,20 +32,22 @@ sed -e "s|/etc/nginx|$root/etc/nginx|g" -e "s|/var/www/M4_DS_PREFIX|$root/www|g"
 for stub in pgrep service systemctl; do
   printf '#!/bin/sh\nexit 1\n' > "$root/bin/$stub"
 done
-# sed writes api.js; this one notes the session it runs in first.
-printf '#!/bin/sh\ncut -d" " -f6 /proc/$$/stat > "%s"\nexec "%s" "$@"\n' "$root/sid" "$(command -v sed)" > "$root/bin/sed"
+# sed writes api.js; this one first notes the session it runs in and what its
+# input and its error output are.
+printf '#!/bin/sh\ncut -d" " -f6 /proc/$$/stat > "%s"\necho "$(readlink /proc/$$/fd/0) $(readlink /proc/$$/fd/2)" > "%s"\nexec "%s" "$@"\n' \
+  "$root/sid" "$root/fds" "$(command -v sed)" > "$root/bin/sed"
 chmod +x "$root"/bin/* "$script"
 
 fail=0
 shell=sh
-run() { PATH="$root/bin:$PATH" $shell "$script" "$@" > /dev/null 2>&1; }
+run() { PATH="$root/bin:$PATH" $shell "$script" "$@" < "$input" > /dev/null 2>&1; }
 
 refused() {
   local label=$1; shift
-  rm -f "$conf" "$api" "$marker"
+  rm -f "$conf" "$api"
   local status=0
   run "$@" || status=$?
-  if [ "$status" -ne 2 ] || [ -e "$conf" ] || [ -e "$api" ] || [ -e "$marker" ]; then
+  if [ "$status" -ne 2 ] || [ -e "$conf" ] || [ -e "$api" ]; then
     echo "::error::not refused cleanly: $label (exit $status)"; fail=1
   else
     echo "ok   refused: $label"
@@ -66,20 +69,23 @@ accepted 'plain tag'              abc123_DEF  -h abc123_DEF -r false
 accepted 'long option'            0f1e2d      --hash 0f1e2d --restart false
 accepted '64 characters'          "$(printf 'a%.0s' $(seq 64))" -h "$(printf 'a%.0s' $(seq 64))" -r false
 
-refused 'sed command'             -h "x/;e touch $marker;#" -r false
-refused 'sed command, GNU e flag' -h "x/e;s/a/b" -r false
-refused 'nginx directive'         -h "x\";load_module $marker;#" -r false
+refused 'slash'                   -h 'a/b' -r false
+refused 'semicolon'               -h 'a;b' -r false
+refused 'double quote'            -h 'a"b' -r false
+refused 'single quote'            -h "a'b" -r false
+refused 'hash sign'               -h 'a#b' -r false
+refused 'backslash'               -h 'a\b' -r false
+refused 'dollar sign'             -h 'a$b' -r false
+refused 'backtick'                -h 'a`b' -r false
+refused 'parenthesis'             -h 'a(b' -r false
 refused 'newline'                 -h "$(printf 'a\nb')" -r false
-refused 'shell substitution'      -h "\$(touch $marker)" -r false
-refused 'backtick'                -h "\`touch $marker\`" -r false
-refused 'path separator'          -h 'a/b' -r false
 refused 'dot and dash'            -h '1.2-3' -r false
 refused 'ampersand'               -h 'a&b' -r false
 refused 'space'                   -h 'a b' -r false
 refused '65 characters'           -h "$(printf 'a%.0s' $(seq 65))" -r false
 refused 'option as tag'           -h -r false
 refused 'tag missing'             -h
-refused 'restart value'           -h abc -r "false; touch $marker"
+refused 'restart value'           -h abc -r yes
 refused 'restart missing'         -r
 refused 'unknown option'          --update x
 refused 'stray argument'          abc
@@ -91,7 +97,7 @@ if command -v bash > /dev/null && locale -a 2> /dev/null | grep -qi '^C\.utf-\?8
   refused 'bash, UTF-8: arabic digit'    -h '٣' -r false
   refused 'bash, UTF-8: fullwidth a'     -h 'ａ' -r false
   refused 'bash, UTF-8: umlaut'          -h 'ä' -r false
-  refused 'bash, UTF-8: sed command'     -h "x/;e touch $marker;#" -r false
+  refused 'bash, UTF-8: semicolon'       -h 'a;b' -r false
   accepted 'bash, UTF-8: plain tag'      abc123_DEF  -h abc123_DEF -r false
   shell=sh
 else
@@ -118,8 +124,8 @@ if [ "$(id -u)" != "0" ]; then
   chmod 755 "$(dirname "$api")"; chmod 644 "$api"
 fi
 
-# As root with a ds account: api.js is written as ds, so when it is a link,
-# the file behind it, which ds may not change, keeps its content.
+# As root with a ds account, api.js is written as ds: when it is a link to a
+# file of another user, that file keeps its content.
 if [ -n "$as_root_with_ds" ]; then
   other="$root/other"
   echo original > "$other"
@@ -131,7 +137,7 @@ if [ -n "$as_root_with_ds" ]; then
   else
     echo "::error::api.js as a link: the file behind it changed (exit $status)"; fail=1
   fi
-  rm -f "$api"; : > "$root/sid"; chmod 666 "$root/sid"; printf "const ver = '/1.2.3-{{HASH_POSTFIX}}';\n" > "$api.tpl"; chown ds "$api.tpl"
+  rm -f "$api"; : > "$root/sid"; chmod 666 "$root/sid"; : > "$root/fds"; chmod 666 "$root/fds"; printf "const ver = '/1.2.3-{{HASH_POSTFIX}}';\n" > "$api.tpl"; chown ds "$api.tpl"
   if run -h abc -r false && [ "$(stat -c %U "$api")" = ds ] && grep -q '1.2.3-abc' "$api"; then
     echo "ok   as root: api.js written, owned by ds"
   else
@@ -142,17 +148,22 @@ if [ -n "$as_root_with_ds" ]; then
   else
     echo "::error::as root: api.js written in the caller's session"; fail=1
   fi
+  if grep -qx '/dev/null pipe:\[[0-9]*\]' "$root/fds"; then
+    echo "ok   as root: api.js written with input from /dev/null and errors into a pipe"
+  else
+    echo "::error::as root: api.js written with the caller's files: $(cat "$root/fds")"; fail=1
+  fi
 
   # Without runuser and setpriv, or without setsid, root writes nothing.
   tools_dir="$root/tools-only"
   for missing in "runuser setpriv" "setsid"; do
     rm -rf "$tools_dir"; mkdir "$tools_dir"
-    for t in sh id date openssl awk md5sum dirname chmod rm cut runuser setpriv setsid; do
+    for t in sh id date openssl awk md5sum dirname chmod rm cut cat readlink runuser setpriv setsid; do
       case " $missing " in *" $t "*) continue ;; esac
       p=$(command -v "$t") && ln -s "$p" "$tools_dir/$t"
     done
     echo old > "$api"; chown ds "$api"
-    status=0; PATH="$root/bin:$tools_dir" sh "$script" -h abc -r false > /dev/null 2>&1 || status=$?
+    status=0; PATH="$root/bin:$tools_dir" sh "$script" -h abc -r false < "$input" > /dev/null 2>&1 || status=$?
     if [ "$status" -ne 0 ] && [ "$(cat "$api")" = old ]; then
       echo "ok   without $missing: refused, api.js unchanged"
     else
