@@ -19,7 +19,7 @@ printf "const ver = '/1.2.3-{{HASH_POSTFIX}}';\n" > "$api.tpl"
 # As root with a ds account the script writes api.js as ds, so the folder is
 # handed to ds the way the packages install it.
 as_root_with_ds=
-if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1 && command -v runuser > /dev/null; then
+if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1 && { command -v runuser || command -v setpriv; } > /dev/null && command -v setsid > /dev/null; then
   as_root_with_ds=1
   chmod 755 "$root"; chown -R ds "$root/www"
 fi
@@ -31,6 +31,8 @@ sed -e "s|/etc/nginx|$root/etc/nginx|g" -e "s|/var/www/M4_DS_PREFIX|$root/www|g"
 for stub in pgrep service systemctl; do
   printf '#!/bin/sh\nexit 1\n' > "$root/bin/$stub"
 done
+# sed writes api.js; this one notes the session it runs in first.
+printf '#!/bin/sh\ncut -d" " -f6 /proc/$$/stat > "%s"\nexec "%s" "$@"\n' "$root/sid" "$(command -v sed)" > "$root/bin/sed"
 chmod +x "$root"/bin/* "$script"
 
 fail=0
@@ -116,27 +118,50 @@ if [ "$(id -u)" != "0" ]; then
   chmod 755 "$(dirname "$api")"; chmod 644 "$api"
 fi
 
-# As root with a ds account: ds owns the folder of api.js, so a link that ds
-# puts in place of api.js must not make root write somewhere else.
+# As root with a ds account: api.js is written as ds, so when it is a link,
+# the file behind it, which ds may not change, keeps its content.
 if [ -n "$as_root_with_ds" ]; then
-  victim="$root/victim"
-  echo original > "$victim"
-  rm -f "$api"; ln -s "$victim" "$api"
-  printf 'ds ALL=(ALL) NOPASSWD: ALL {{HASH_POSTFIX}}\n' > "$api.tpl"
+  other="$root/other"
+  echo original > "$other"
+  rm -f "$api"; ln -s "$other" "$api"
+  printf 'changed {{HASH_POSTFIX}}\n' > "$api.tpl"
   status=0; run -h abc -r false || status=$?
-  if [ "$(cat "$victim")" = original ] && [ "$status" -ne 0 ]; then
-    echo "ok   root does not write through a link in the folder of ds"
+  if [ "$(cat "$other")" = original ] && [ "$status" -ne 0 ]; then
+    echo "ok   api.js as a link: the file behind it is unchanged"
   else
-    echo "::error::root wrote through a link in the folder of ds (exit $status)"; fail=1
+    echo "::error::api.js as a link: the file behind it changed (exit $status)"; fail=1
   fi
-  rm -f "$api"; printf "const ver = '/1.2.3-{{HASH_POSTFIX}}';\n" > "$api.tpl"; chown ds "$api.tpl"
+  rm -f "$api"; : > "$root/sid"; chmod 666 "$root/sid"; printf "const ver = '/1.2.3-{{HASH_POSTFIX}}';\n" > "$api.tpl"; chown ds "$api.tpl"
   if run -h abc -r false && [ "$(stat -c %U "$api")" = ds ] && grep -q '1.2.3-abc' "$api"; then
     echo "ok   as root: api.js written, owned by ds"
   else
     echo "::error::as root: api.js not written as ds"; fail=1
   fi
+  if [ -s "$root/sid" ] && [ "$(cat "$root/sid")" != "$(cut -d' ' -f6 /proc/$$/stat)" ]; then
+    echo "ok   as root: api.js written in a session of its own"
+  else
+    echo "::error::as root: api.js written in the caller's session"; fail=1
+  fi
+
+  # Without runuser and setpriv, or without setsid, root writes nothing.
+  tools_dir="$root/tools-only"
+  for missing in "runuser setpriv" "setsid"; do
+    rm -rf "$tools_dir"; mkdir "$tools_dir"
+    for t in sh id date openssl awk md5sum dirname chmod rm cut runuser setpriv setsid; do
+      case " $missing " in *" $t "*) continue ;; esac
+      p=$(command -v "$t") && ln -s "$p" "$tools_dir/$t"
+    done
+    echo old > "$api"; chown ds "$api"
+    status=0; PATH="$root/bin:$tools_dir" sh "$script" -h abc -r false > /dev/null 2>&1 || status=$?
+    if [ "$status" -ne 0 ] && [ "$(cat "$api")" = old ]; then
+      echo "ok   without $missing: refused, api.js unchanged"
+    else
+      echo "::error::without $missing: api.js written as root (exit $status)"; fail=1
+    fi
+  done
+  rm -rf "$tools_dir"
 else
-  echo "skip the root checks: needs root, a ds account and runuser"
+  echo "skip the root checks: needs root, a ds account, setsid and runuser or setpriv"
 fi
 
 # Without a tag, or with an empty one, the script makes its own.

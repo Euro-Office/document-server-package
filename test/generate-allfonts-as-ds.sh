@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # documentserver-generate-allfonts.sh runs as root and ds may start it through
-# sudo. Checks that the generators run as ds, that root writes nothing in the
-# folders of ds, and that the files of the converter end up owned by root with
-# the content ds generated. The generators are stubs that write what the real
-# ones write, to the paths they get.
+# sudo. Checks that the generators run as ds in a session of their own, that
+# root writes nothing in the folders of ds, and that the files of the converter
+# end up owned by root with the content ds generated, and only while the
+# converter's folder belongs to root alone. The generators are stubs that write
+# what the real ones write, to the paths they get.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -18,6 +19,7 @@ tools="$www/server/tools"
 mkdir -p "$bin" "$tools" "$www/sdkjs/common/Images" "$www/sdkjs/slide/themes" "$www/sdkjs/word" \
   "$www/fonts" "$www/core-fonts" "$root/Data/custom-fonts" "$root/stubs"
 runs="$root/runs"
+sids="$root/sids"
 
 as_root_with_ds=
 no_switch=
@@ -35,6 +37,7 @@ fi
 cat > "$tools/allfontsgen" <<EOF
 #!/bin/sh
 echo "allfontsgen \$(id -un)" >> "$runs"
+cut -d' ' -f6 /proc/\$\$/stat >> "$sids"
 for a in "\$@"; do
   case "\$a" in
     --allfonts-web=*) web=\${a#*=} ;;
@@ -50,9 +53,9 @@ echo selection > "\$sel"
 echo fonts-log > "\$(dirname "\$sel")/fonts.log"
 echo thumb > "\$img/fonts_thumbnail.png"
 echo font > "\$out/000"
-# A ds that controls the generator could put links in the folder of the
-# converter's files; the test asks for that through these marker files.
+# Marker files make the stub leave a link or a pipe among its outputs.
 [ ! -e "$root/link-stage" ] || ln -sf "$root/secret" "\$(dirname "\$sel")/fonts.log"
+[ ! -e "$root/pipe-stage" ] || { rm -f "\$(dirname "\$sel")/fonts.log"; mkfifo "\$(dirname "\$sel")/fonts.log"; }
 exit 0
 EOF
 cat > "$tools/allthemesgen" <<EOF
@@ -66,6 +69,7 @@ EOF
 cat > "$bin/x2t" <<EOF
 #!/bin/sh
 echo "x2t \$(id -un) \$*" >> "$runs"
+cut -d' ' -f6 /proc/\$\$/stat >> "$sids"
 echo cache > "$www/sdkjs/word/sdk-all.cache"
 EOF
 for stub in pgrep systemctl supervisorctl documentserver-flush-cache.sh; do
@@ -83,8 +87,8 @@ ok() { echo "ok   $1"; }
 bad() { echo "::error::$1"; fail=1; }
 
 reset() {
-  rm -f "$runs" "$root/link-stage" "$bin/AllFonts.js" "$bin/font_selection.bin" "$bin/fonts.log"
-  : > "$runs"; chmod 666 "$runs"
+  rm -rf "$runs" "$sids" "$root/link-stage" "$root/pipe-stage" "$bin/AllFonts.js" "$bin/font_selection.bin" "$bin/fonts.log"
+  : > "$runs"; chmod 666 "$runs"; : > "$sids"; chmod 666 "$sids"
   if [ -n "$as_root_with_ds" ]; then
     # As the packages install it: the tree and the converter's folder belong to
     # root, sdkjs and fonts to ds.
@@ -94,7 +98,9 @@ reset() {
   fi
 }
 
-run() { PATH="$root/stubs:$PATH" sh "$script" true > /dev/null 2>&1; }
+run() { PATH="$root/stubs:$PATH" timeout 120 sh "$script" true > /dev/null 2>&1; }
+stages() { find /tmp -maxdepth 1 -name 'allfonts.*' 2> /dev/null | wc -l; }
+stages_before=$(stages)
 
 # As root with a ds account but no way to become ds, nothing may run as root.
 if [ -n "$no_switch" ]; then
@@ -108,8 +114,10 @@ if [ -n "$no_switch" ]; then
   exit "$fail"
 fi
 
-# The plain run: every output in place.
+# The plain run: every output in place, old compressed copies gone.
 reset
+: > "$www/fonts/000.gz"; : > "$www/sdkjs/common/AllFonts.js.gz"; : > "$www/sdkjs/common/Images/a.png.gz"
+: > "$www/sdkjs/slide/themes/themes.js.gz"
 if run && [ "$(cat "$bin/AllFonts.js")" = all-fonts ] && [ "$(cat "$bin/font_selection.bin")" = selection ] \
    && [ "$(cat "$bin/fonts.log")" = fonts-log ] && [ "$(cat "$www/sdkjs/common/AllFonts.js")" = web-fonts ] \
    && [ -e "$www/sdkjs/common/Images/themes_thumbnail.png" ] && [ -e "$www/sdkjs/word/sdk-all.cache" ] \
@@ -119,6 +127,8 @@ else
   bad "files missing after a run"
 fi
 if ls -A "$bin" | grep -q '^\.'; then bad "temporary files left in the converter's folder"; else ok "no temporary files left"; fi
+if [ -z "$(find "$www" -name '*.gz')" ]; then ok "old .gz files removed"; else bad "old .gz files kept: $(find "$www" -name '*.gz')"; fi
+if [ "$(stages)" = "$stages_before" ]; then ok "the generators' folder was removed"; else bad "a folder of the generators was left in /tmp"; fi
 
 if [ -n "$as_root_with_ds" ]; then
   # Who ran the generators: the editor scripts, themes and fonts belong to ds.
@@ -127,28 +137,35 @@ if [ -n "$as_root_with_ds" ]; then
   else
     bad "a generator ran as someone else than ds: $(cut -d' ' -f1,2 "$runs" | sort -u | tr '\n' ' ')"
   fi
+  if [ -s "$sids" ] && ! grep -qx "$(cut -d' ' -f6 /proc/$$/stat)" "$sids"; then
+    ok "the generators ran in a session of their own"
+  else
+    bad "a generator ran in the caller's session"
+  fi
 
-  if [ "$(stat -c '%U:%G %a' "$bin/AllFonts.js")" = "root:ds 640" ] \
-     && [ "$(stat -c '%U:%G %a' "$bin/font_selection.bin")" = "root:ds 640" ]; then
-    ok "the converter's font files belong to root, readable for ds"
+  if [ "$(stat -c '%U:%G %a' "$bin/AllFonts.js")" = "root:root 644" ] \
+     && [ "$(stat -c '%U:%G %a' "$bin/font_selection.bin")" = "root:root 644" ]; then
+    ok "the converter's font files belong to root, readable for all"
   else
     bad "the converter's font files: $(stat -c '%n %U:%G %a' "$bin/AllFonts.js" "$bin/font_selection.bin" | tr '\n' ' ')"
   fi
 
-  # A link that ds puts in place of an output must not make root write elsewhere.
+  # An output in sdkjs that is a link: the file it points to, which ds may not
+  # change, keeps its content.
   reset
-  victim="$root/victim"
-  echo original > "$victim"; chmod 644 "$victim"
-  rm -f "$www/sdkjs/common/AllFonts.js"; ln -s "$victim" "$www/sdkjs/common/AllFonts.js"; chown -h ds:ds "$www/sdkjs/common/AllFonts.js"
+  other="$root/other"
+  echo original > "$other"; chmod 644 "$other"
+  rm -f "$www/sdkjs/common/AllFonts.js"; ln -s "$other" "$www/sdkjs/common/AllFonts.js"; chown -h ds:ds "$www/sdkjs/common/AllFonts.js"
   run || true
-  if [ "$(cat "$victim")" = original ]; then
-    ok "no write through a link in the folders of ds"
+  if [ "$(cat "$other")" = original ]; then
+    ok "a link in sdkjs/common: the file behind it is unchanged"
   else
-    bad "root wrote through a link in sdkjs/common"
+    bad "the file behind a link in sdkjs/common changed"
   fi
   rm -f "$www/sdkjs/common/AllFonts.js"
 
-  # A link in the generators' own folder must not hand root's files to anyone.
+  # An output of the generators that links to a file only root may read is not
+  # copied, and nothing is left behind.
   reset
   echo "root only" > "$root/secret"; chmod 600 "$root/secret"
   : > "$root/link-stage"
@@ -158,7 +175,69 @@ if [ -n "$as_root_with_ds" ]; then
   else
     bad "a file only root may read was copied into the converter's folder"
   fi
+  if ls -A "$bin" | grep -q '^\.'; then bad "temporary files left after a file was not copied"; else ok "no temporary files left after a file was not copied"; fi
+  if [ "$(stages)" = "$stages_before" ]; then ok "the generators' folder was removed after a file was not copied"; else bad "a folder of the generators was left in /tmp"; fi
   rm -f "$root/secret"
+
+  # An output that is a pipe is not read: the run ends, the file is not copied.
+  reset
+  : > "$root/pipe-stage"
+  status=0; run || status=$?
+  if [ "$status" -ne 124 ] && [ ! -e "$bin/fonts.log" ] && [ "$(cat "$bin/AllFonts.js")" = all-fonts ]; then
+    ok "a pipe among the outputs is not copied"
+  else
+    bad "a pipe among the outputs: exit $status"
+  fi
+
+  # The old file in the converter's folder is a link to a folder: it is
+  # replaced, nothing lands in that folder.
+  reset
+  mkdir "$root/elsewhere"
+  ln -s "$root/elsewhere" "$bin/AllFonts.js"
+  run || true
+  if [ -f "$bin/AllFonts.js" ] && [ ! -L "$bin/AllFonts.js" ] && [ -z "$(ls -A "$root/elsewhere")" ]; then
+    ok "a link to a folder in place of AllFonts.js is replaced"
+  else
+    bad "a file was put into the folder a link in the converter's folder points to"
+  fi
+  rm -rf "$root/elsewhere"
+
+  # The converter's folder, or one above it, can be changed by ds: nothing is
+  # copied into it, the generators still run as ds.
+  for writable in "$bin" "$www/server"; do
+    reset
+    chown ds "$writable"
+    run || true
+    if [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ] && [ "$(cut -d' ' -f2 "$runs" | sort -u)" = ds ]; then
+      ok "nothing copied while ${writable#"$root"/} belongs to ds"
+    else
+      bad "files copied while ${writable#"$root"/} belongs to ds"
+    fi
+    chown root "$writable"
+  done
+  reset
+  chmod 775 "$bin"
+  run || true
+  if [ ! -e "$bin/AllFonts.js" ]; then ok "nothing copied while the converter's folder is group-writable"; else bad "files copied into a group-writable folder"; fi
+  chmod 755 "$bin"
+
+  # Without runuser and setpriv, or without setsid, root runs no generator.
+  tools_dir="$root/tools-only"
+  for missing in "runuser setpriv" "setsid"; do
+    rm -rf "$tools_dir"; mkdir "$tools_dir"
+    for t in sh id mktemp cat chmod chown mv rm dirname stat head cut ln mkfifo echo find ls timeout runuser setpriv setsid; do
+      case " $missing " in *" $t "*) continue ;; esac
+      p=$(command -v "$t") && ln -s "$p" "$tools_dir/$t"
+    done
+    reset
+    status=0; PATH="$root/stubs:$tools_dir" timeout 120 sh "$script" true > /dev/null 2>&1 || status=$?
+    if [ "$status" -ne 0 ] && [ ! -s "$runs" ] && [ ! -e "$bin/AllFonts.js" ]; then
+      ok "without $missing: refused, no generator ran"
+    else
+      bad "without $missing: a generator ran as root (exit $status)"
+    fi
+  done
+  rm -rf "$tools_dir"
 
   # The packages leave sdkjs and fonts read-only for ds; they are read-only again
   # after the run, with the new files in them.
@@ -176,12 +255,20 @@ else
   echo "skip the root checks: needs root, a ds account and runuser or setpriv"
 fi
 
-# ds reaches the script through sudo: the rule must not let it pass arguments.
+# ds reaches the script through sudo: the rules for ds are exactly these.
 sudoers=common/documentserver/sudoers/documentserver
-if grep -qF '/usr/bin/documentserver-generate-allfonts.sh true,' "$sudoers"; then
-  ok "sudo rule passes 'true' only"
+expected='Defaults:ds env_reset,secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Defaults:ds !requiretty
+Cmnd_Alias DS_ROOT_SCRIPTS = \
+  /usr/bin/documentserver-letsencrypt.sh *, \
+  /usr/bin/documentserver-generate-allfonts.sh true, \
+  /usr/bin/documentserver-flush-cache.sh "", \
+  /usr/bin/documentserver-restart.sh ""
+ds ALL=(root) NOPASSWD: DS_ROOT_SCRIPTS'
+if [ "$(grep -v -e '^#' -e '^[[:space:]]*$' "$sudoers")" = "$expected" ]; then
+  ok "sudo rules for ds unchanged: the font script with 'true' only"
 else
-  bad "the sudo rule for the font script changed"
+  bad "the sudo rules for ds changed; update this test only together with a review of them"
 fi
 
 exit "$fail"

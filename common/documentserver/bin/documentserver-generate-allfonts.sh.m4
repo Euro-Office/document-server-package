@@ -5,9 +5,7 @@ if [ "$1" != "" ]; then
     ONLYOFFICE_DATA_CONTAINER=$1
 fi
 
-if [ "$2" != "" ]; then
-    ONLYOFFICE_K8S_CONTAINER=$2
-fi
+# A second argument, which older callers pass, is no longer used.
 
 DIR="/var/www/M4_DS_PREFIX"
 BIN="$DIR/server/FileConverter/bin"
@@ -18,20 +16,27 @@ BIN="$DIR/server/FileConverter/bin"
 # they run as ds, and root only puts the three files that the converter reads
 # into its own folder, which belongs to root. Without a ds account (an image
 # build stage) or when the caller is not root, everything runs as the caller.
+# The ds processes get a session of their own, without the caller's terminal.
 as_ds() {
 	if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
 		"$@"
+	elif ! command -v setsid > /dev/null 2>&1; then
+		echo "$0: needs setsid (util-linux) to run the generators as ds" >&2
+		return 1
 	elif command -v runuser > /dev/null 2>&1; then
-		runuser -u ds -- "$@"
+		setsid -w runuser -u ds -- "$@"
 	elif command -v setpriv > /dev/null 2>&1; then
-		setpriv --reuid ds --regid ds --init-groups -- "$@"
+		setsid -w setpriv --reuid ds --regid ds --init-groups -- "$@"
 	else
 		echo "$0: needs runuser or setpriv (util-linux) to run the generators as ds" >&2
 		return 1
 	fi
 }
 
-STAGE=$(as_ds mktemp -d) || {
+# The largest file that is copied into the converter's folder.
+MAX_SIZE=268435456
+
+STAGE=$(as_ds mktemp -d /tmp/allfonts.XXXXXXXX) || {
 	echo "$0: could not make a folder for the converter's font files" >&2
 	exit 1
 }
@@ -60,25 +65,39 @@ as_ds sh -c '
 	echo Done
 ' sh "$DIR" "$STAGE"
 
-# ds wrote these three into its own folder. root copies them into the folder of
-# the converter, which belongs to root, from what ds reads: a link that ds puts
-# in the folder reaches only files that ds may read anyway. They stay readable
-# for root and ds only, so that such a link shows nobody else a file of ds.
-for name in AllFonts.js font_selection.bin fonts.log; do
-	tmp=$(mktemp "$BIN/.$name.XXXXXX") || continue
-	if as_ds cat "$STAGE/$name" > "$tmp" 2> /dev/null; then
-		if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1; then
-			chown root:ds "$tmp"
-			chmod 640 "$tmp"
-		else
+# ds wrote these three into its own folder. The converter reads them from its
+# folder, which belongs to root, so root copies them there, but only while no
+# one else can change that folder or a folder above it. Each file is read as
+# ds, must be a plain file of a sane size, and replaces the old one by a
+# rename.
+BIN_OK=1
+if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1; then
+	path=$BIN
+	while :; do
+		case "$(stat -L -c '%u %A' "$path" 2> /dev/null)" in
+			0\ d????-??-? | 0\ d????????t ) ;;
+			* ) BIN_OK= ; break ;;
+		esac
+		[ "$path" != / ] || break
+		path=$(dirname "$path")
+	done
+fi
+if [ -z "$BIN_OK" ]; then
+	echo "$0: $BIN can be changed by others than root, the converter's font files were not updated" >&2
+else
+	for name in AllFonts.js font_selection.bin fonts.log; do
+		tmp=$(mktemp "$BIN/.$name.XXXXXX") || continue
+		# shellcheck disable=SC2016
+		if as_ds sh -c '[ -f "$1" ] && head -c "$2" "$1"' sh "$STAGE/$name" "$((MAX_SIZE + 1))" > "$tmp" 2> /dev/null \
+		   && [ "$(stat -c %s "$tmp")" -le "$MAX_SIZE" ]; then
 			chmod 644 "$tmp"
+			mv -fT "$tmp" "$BIN/$name" || rm -f "$tmp"
+		else
+			rm -f "$tmp"
+			echo "$0: $name was not generated" >&2
 		fi
-		mv -f "$tmp" "$BIN/$name"
-	else
-		rm -f "$tmp"
-		echo "$0: $name was not generated" >&2
-	fi
-done
+	done
+fi
 
 # The themes are made with the converter, which reads the new fonts from its
 # folder, and the js caches run the editor scripts: both as ds as well.
