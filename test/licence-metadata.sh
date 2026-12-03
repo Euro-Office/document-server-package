@@ -49,7 +49,8 @@ done
 # one MODIFICATIONS.txt next to NOTICE; the exe ships that whole directory.
 # Only release builds carry the full dated record; other builds ship the note.
 builds='builds carry the full dated record, other builds point to the git history'
-tr -s ' \n' '  ' < "$copyright" | grep -qF "listed in MODIFICATIONS.txt, installed next to NOTICE in /var/www/euro-office/documentserver/. Release $builds" \
+# DS_ROOT ends in a slash on macOS only.
+tr -s ' \n' '  ' < "$copyright" | grep -qE "listed in MODIFICATIONS\.txt, installed next to NOTICE in /var/www/euro-office/documentserver/?\. Release $builds" \
   || { echo "::error::debian/copyright does not point to MODIFICATIONS.txt or says every build carries the dated record"; exit 1; }
 eval "$render" | tr -s ' \n' '  ' | grep -qF "listed in MODIFICATIONS.txt: release $builds" \
   || { echo "::error::NOTICE does not point to MODIFICATIONS.txt or says every build carries the dated record"; exit 1; }
