@@ -68,9 +68,10 @@ DOCUMENTSERVER_FILES += $(DOCUMENTSERVER)/sdkjs-plugins
 3RD_PARTY_LICENSE_FILES += $(DOCUMENTSERVER)/server/license
 
 # Records of the repos whose code the documentserver bundle ships, in the
-# DocumentServer checkout layout (SOURCE_ROOT holds the sibling submodules).
+# DocumentServer checkout layout (SOURCE_ROOT is DocumentServer itself and holds
+# the sibling submodules).
 SOURCE_ROOT ?= ..
-MODIFICATIONS_PARTS ?= $(foreach repo,core sdkjs web-apps server sdkjs-forms,$(SOURCE_ROOT)/$(repo)/MODIFICATIONS.txt) MODIFICATIONS.txt
+MODIFICATIONS_PARTS ?= $(foreach repo,core sdkjs web-apps server sdkjs-forms,$(SOURCE_ROOT)/$(repo)/MODIFICATIONS.txt) $(SOURCE_ROOT)/MODIFICATIONS.txt MODIFICATIONS.txt
 
 LICENSE_FILE := $(firstword $(wildcard $(BRANDING_DIR)/common/documentserver/license/$(PACKAGE_NAME)/LICENSE.txt) LICENSE)
 HTMLFILEINTERNAL = $(DOCUMENTSERVER)/server/FileConverter/bin/HtmlFileInternal/HtmlFileInternal
