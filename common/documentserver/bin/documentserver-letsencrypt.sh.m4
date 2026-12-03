@@ -7,12 +7,12 @@ ROOT_DIR="M4_DS_ROOT/letsencrypt"
 NGINX_CONF_DIR="/etc/M4_DS_PREFIX/nginx"
 
 # Whether the folder $1 and every folder above it belong to root and only root
-# can write them, links not followed. When not, $path is the folder that
-# failed.
+# can write them. $2 is -L to follow links; without it links are not followed.
+# When not, $path is the folder that failed.
 root_only() {
     path=$1
     while :; do
-        case "$(stat -c '%u %A' -- "$path" 2> /dev/null)" in
+        case "$(stat ${2:+"$2"} -c '%u %A' -- "$path" 2> /dev/null)" in
             0\ d????-??-? | 0\ d????????t ) ;;
             * ) return 1 ;;
         esac
@@ -42,18 +42,28 @@ if [ "$#" -ge "2" ]; then
 
     # certbot runs as root, writes into the webroot and gives the folders it
     # makes there to the owner of the webroot. So the webroot and every
-    # folder above it must belong to root and be writable by root only, and
-    # certbot gets the webroot by its real path.
+    # folder above it must belong to root and be writable by root only, by
+    # the path as written and by the real path, the webroot is not a link,
+    # and certbot gets the webroot by its real path.
     WEBROOT="$(readlink -m -- "$ROOT_DIR")"
-    if ! root_only "$(dirname -- "$WEBROOT")"; then
+    if ! root_only "$(dirname -- "$ROOT_DIR")" -L || ! root_only "$(dirname -- "$WEBROOT")"; then
         echo "Not changed: $path must belong to root and be writable by root only" >&2
+        exit 6
+    fi
+    if [ -L "$ROOT_DIR" ]; then
+        echo "Not changed: $ROOT_DIR must be a folder, not a link" >&2
         exit 6
     fi
     [ -d "$WEBROOT" ] || mkdir -m 0755 -- "$WEBROOT"
-    if ! root_only "$WEBROOT"; then
-        echo "Not changed: $path must belong to root and be writable by root only" >&2
-        exit 6
-    fi
+    # The folders above may be sticky, the webroot may not be writable by
+    # others at all.
+    case "$(stat -c '%u %A' -- "$WEBROOT" 2> /dev/null)" in
+        0\ d????-??-? ) ;;
+        * )
+            echo "Not changed: $WEBROOT must belong to root and be writable by root only" >&2
+            exit 6
+            ;;
+    esac
     # What certbot left in .well-known is made again on the next run. If
     # anything there is a link or not root's own, it goes.
     WELL_KNOWN="$WEBROOT/.well-known"
