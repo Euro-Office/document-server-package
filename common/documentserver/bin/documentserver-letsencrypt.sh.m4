@@ -44,7 +44,8 @@ if [ "$#" -ge "2" ]; then
     # makes there to the owner of the webroot. So the webroot and every
     # folder above it must belong to root and be writable by root only, by
     # the path as written and by the real path, the webroot is not a link,
-    # and certbot gets the webroot by its real path.
+    # and certbot gets the webroot by its real path. Folders that only a link
+    # in between passes through are not on either path and are not checked.
     WEBROOT="$(readlink -m -- "$ROOT_DIR")"
     if ! root_only "$(dirname -- "$ROOT_DIR")" -L || ! root_only "$(dirname -- "$WEBROOT")"; then
         echo "Not changed: $path must belong to root and be writable by root only" >&2
