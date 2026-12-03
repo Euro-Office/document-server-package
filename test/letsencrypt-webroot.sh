@@ -2,11 +2,11 @@
 # SPDX-FileCopyrightText: 2026 Euro-Office contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# documentserver-letsencrypt.sh runs as root. Checks that certbot only gets a webroot that root alone can change, by its
-# real path, and that the files certbot writes there stay inside it. certbot is
-# a stub that writes its file the way the webroot plugin does: it makes the
-# folders that are missing and writes into the folder at the path, wherever
-# that leads.
+# documentserver-letsencrypt.sh runs as root. Checks that certbot only gets a
+# webroot that root alone can change, by its real path, and that the files
+# certbot writes there stay inside it. certbot is a stub that writes its file
+# the way the webroot plugin does: it makes the folders that are missing and
+# writes into the folder at the path, wherever that leads.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -70,6 +70,10 @@ case_() {
     refused)
       [ "$status" = 6 ] || error "exit $status, not 6: $(tail -n 3 "$root/out")"
       [ ! -s "$calls" ] || error "certbot ran"
+      # Nothing is made where a link above the webroot leads.
+      for d in "$other/www/letsencrypt" "$other/ds/www/letsencrypt"; do
+        [ ! -e "$d" ] || error "$d was made"
+      done
       ;;
     *)
       [ "$status" = 0 ] || error "exit $status: $(tail -n 3 "$root/out")"
