@@ -62,16 +62,18 @@ for repo in $repos; do
   mkdir "$parts/$repo"
   printf 'This program is based on the original ONLYOFFICE software developed by Ascensio System SIA.\nSee LICENSE for the licence terms.\n\nModifications to %s\nentry\n' "$repo" > "$parts/$repo/MODIFICATIONS.txt"
 done
+# DocumentServer's own part, at SOURCE_ROOT itself
+printf 'Modifications to DocumentServer\nentry\n' > "$parts/MODIFICATIONS.txt"
 combine=$(make -n documentserver SOURCE_ROOT="$parts" | sed -n 's/^\(.*combine-modifications\.sh .*\) > common\/documentserver\/home\/MODIFICATIONS\.txt$/\1/p')
 [ -n "$combine" ] || { echo "::error::the documentserver recipe no longer writes MODIFICATIONS.txt"; exit 1; }
 combined=$(eval "$combine")
 [ "$(grep -c '^This program is based on the original ONLYOFFICE software' <<<"$combined")" = 1 ] \
   || { echo "::error::the combined MODIFICATIONS.txt does not have the preamble exactly once"; exit 1; }
-for repo in $repos document-server-package; do
+for repo in $repos DocumentServer document-server-package; do
   [ "$(grep -cx "Modifications to $repo" <<<"$combined")" = 1 ] \
     || { echo "::error::the combined MODIFICATIONS.txt lacks one section for $repo"; exit 1; }
 done
-[ "$(grep -c '^Modifications to ' <<<"$combined")" = 6 ] || { echo "::error::the combined MODIFICATIONS.txt has unexpected sections"; exit 1; }
+[ "$(grep -c '^Modifications to ' <<<"$combined")" = 7 ] || { echo "::error::the combined MODIFICATIONS.txt has unexpected sections"; exit 1; }
 echo 'entry' > "$parts/server/MODIFICATIONS.txt"
 if (eval "$combine") >/dev/null 2>&1; then
   echo "::error::combining MODIFICATIONS.txt succeeds with a part that has no section"
