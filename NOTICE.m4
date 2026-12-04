@@ -31,5 +31,13 @@ favicon_eo.svg, footer_help_eo.svg and mobile-logo_eo.svg are Material
 Symbols by Google, recoloured, licensed under the Apache License 2.0:
 https://www.apache.org/licenses/LICENSE-2.0
 
+ifelse(M4_SOURCE_COMMIT, `', `dnl
 The complete corresponding source code is available at:
 https://github.com/Euro-Office
+', `dnl
+The complete corresponding source code of this version, M4_PACKAGE_VERSION, is
+commit M4_SOURCE_COMMIT of M4_SOURCE_REPO:
+https://github.com/Euro-Office/M4_SOURCE_REPO/tree/M4_SOURCE_COMMIT
+with its components at these commits:
+M4_COMPONENT_COMMITS
+')dnl

@@ -309,6 +309,12 @@ CURRENT_YEAR := $(shell date +"%Y")
 M4_PARAMS += -D M4_CURRENT_YEAR=$(CURRENT_YEAR)
 M4_PARAMS += -D M4_CONTRIBUTORS_YEARS=2025-$(CURRENT_YEAR)
 
+# The commits of this build, product repo first, e.g.
+# "DocumentServer=<sha> core=<sha> ...". Without them NOTICE names the org.
+SOURCE_COMMITS = $(subst =, ,$(BUILD_COMMITS))
+NOTICE_PARAMS = -D M4_SOURCE_REPO='$(word 1,$(SOURCE_COMMITS))' -D M4_SOURCE_COMMIT='$(word 2,$(SOURCE_COMMITS))' \
+	-D M4_COMPONENT_COMMITS="$$(printf '%s %s\n' $(wordlist 3,$(words $(SOURCE_COMMITS)),$(SOURCE_COMMITS)))"
+
 RPMBUILD_BINARY_PAYLOAD ?= w9T$(shell nproc).xzdio
 
 RPM_PARAMS += --define '_package_name $(PACKAGE_NAME)'
@@ -422,7 +428,7 @@ endif
 	cp -f -t $(DOCUMENTSERVER) $(LICENSE_FILE) LICENSE-CC.txt
 	# nginx serves web-apps/, so the editors' About links the licence offline
 	cp -f $(LICENSE_FILE) $(DOCUMENTSERVER)/web-apps/LICENSE.txt
-	m4 $(M4_PARAMS) NOTICE.m4 > $(DOCUMENTSERVER)/NOTICE
+	m4 $(M4_PARAMS) $(NOTICE_PARAMS) NOTICE.m4 > $(DOCUMENTSERVER)/NOTICE
 	./combine-modifications.sh $(MODIFICATIONS_PARTS) > $(DOCUMENTSERVER)/MODIFICATIONS.txt
 
 	chmod u+x $(DOCUMENTSERVER)/server/FileConverter/bin/x2t$(EXEC_EXT)
