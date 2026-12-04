@@ -48,6 +48,12 @@ done
 for t in 'Copyright (C) 2025-' '(AGPL-3.0-only) with the additional terms under its Section 7' 'https://creativecommons.org/licenses/by-sa/4.0/legalcode'; do
   eval "$render" | tr -s ' \n' '  ' | grep -qF -e "$t" || { echo "::error::NOTICE lacks '$t'"; exit 1; }
 done
+# NOTICE names the exact source of a build given its commits, else the org.
+eval "$render" | grep -qxF 'https://github.com/Euro-Office' || { echo "::error::NOTICE without BUILD_COMMITS lacks the generic source line"; exit 1; }
+a=$(printf '1%.0s' {1..40}) b=$(printf '2%.0s' {1..40})
+eval "$(make -n documentserver PRODUCT_VERSION=9.4.0 BUILD_NUMBER=1 BUILD_COMMITS="DocumentServer=$a core=$b " | sed -n 's/^\(m4 .* NOTICE\.m4\) > .*/\1/p')" | tr -s ' \n' '  ' \
+  | grep -qF "source code of this version, 9.4.0-1, is commit $a of DocumentServer: https://github.com/Euro-Office/DocumentServer/tree/$a with its components at these commits: core $b" \
+  || { echo "::error::NOTICE does not name the source commits of the build"; exit 1; }
 # The documentserver recipe combines the records of the shipped repos into
 # one MODIFICATIONS.txt next to NOTICE; the exe ships that whole directory.
 # Only release builds carry the full dated record; other builds ship the note.
