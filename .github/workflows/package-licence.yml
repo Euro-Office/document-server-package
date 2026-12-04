@@ -10,6 +10,7 @@ on:
       - '*.m4'
       - 'combine-modifications.sh'
       - 'deb/**'
+      - 'rpm/**'
       - 'exe/**'
       - 'test/**'
       - 'LICENSE*'
@@ -22,6 +23,7 @@ on:
       - '*.m4'
       - 'combine-modifications.sh'
       - 'deb/**'
+      - 'rpm/**'
       - 'exe/**'
       - 'test/**'
       - 'LICENSE*'
@@ -39,3 +41,5 @@ jobs:
           persist-credentials: false
       - name: Render debian/copyright and NOTICE and check the licence notices
         run: test/licence-metadata.sh
+      - name: Check the deb/rpm service restart loops
+        run: test/service-scripts.sh
