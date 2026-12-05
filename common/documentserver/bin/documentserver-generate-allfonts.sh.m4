@@ -73,6 +73,11 @@ root_only() {
 # The largest file that is copied into the converter's folder.
 MAX_SIZE=268435456
 
+# A step that fails sets this; the script then ends with exit status 1, after
+# the steps that can still run, so that callers such as the admin panel do not
+# report success.
+failed=
+
 # What is left of a run that stops early is removed: the folder of the
 # generators (as ds, it is theirs) and a file root has not moved into place.
 STAGE=
@@ -101,6 +106,7 @@ as_ds sh -c '
 	export LD_LIBRARY_PATH="$dir/server/FileConverter/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 	echo -n Generating AllFonts.js, please wait...
+	status=0
 	"$dir/server/tools/allfontsgen" \
 	  --input="$dir/core-fonts" \
 	  --input="$dir/../Data/custom-fonts" \
@@ -110,9 +116,10 @@ as_ds sh -c '
 	  --selection="$stage/font_selection.bin" \
 	  --output-web="$dir/fonts" \
 	  --use-system="true" \
-	  --use-system-user-fonts="false"
+	  --use-system-user-fonts="false" || status=1
 	echo Done
-' sh "$DIR" "$STAGE"
+	exit "$status"
+' sh "$DIR" "$STAGE" || failed=1
 
 # ds wrote these three into its own folder. The converter reads them from its
 # folder, which belongs to root, so root copies them there, but only while no
@@ -132,18 +139,20 @@ if [ "$(id -u)" = "0" ] && id ds > /dev/null 2>&1; then
 	fi
 fi
 if [ -z "$dest" ]; then
+	failed=1
 	echo "$0: $path must exist, belong to root and be writable for root only; the converter's font files were not updated" >&2
 else
 	for name in AllFonts.js font_selection.bin fonts.log; do
-		tmp=$(mktemp "$dest/.$name.XXXXXX") || { tmp= ; continue; }
+		tmp=$(mktemp "$dest/.$name.XXXXXX") || { tmp= ; failed=1; continue; }
 		out_max=$((MAX_SIZE + 1))
 		# shellcheck disable=SC2016
 		if as_ds sh -c '[ -f "$1" ] && head -c "$2" "$1"' sh "$STAGE/$name" "$out_max" > "$tmp" 2> /dev/null \
 		   && [ "$(stat -c %s "$tmp")" -le "$MAX_SIZE" ]; then
 			chmod 644 "$tmp"
-			mv -fT "$tmp" "$dest/$name" || rm -f "$tmp"
+			mv -fT "$tmp" "$dest/$name" || { rm -f "$tmp"; failed=1; }
 		else
 			rm -f "$tmp"
+			failed=1
 			echo "$0: $name was not generated" >&2
 		fi
 		tmp= ; out_max=
@@ -158,30 +167,31 @@ as_ds sh -c '
 	stage=$2
 	bin="$dir/server/FileConverter/bin"
 	export LD_LIBRARY_PATH="$bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+	status=0
 
 	echo -n Generating presentation themes, please wait...
 	"$dir/server/tools/allthemesgen" \
 	  --converter-dir="$bin" \
 	  --src="$dir/sdkjs/slide/themes" \
-	  --output="$dir/sdkjs/common/Images"
+	  --output="$dir/sdkjs/common/Images" || status=1
 
 	"$dir/server/tools/allthemesgen" \
 	  --converter-dir="$bin" \
 	  --src="$dir/sdkjs/slide/themes" \
 	  --output="$dir/sdkjs/common/Images" \
 	  --postfix="ios" \
-	  --params="280,224"
+	  --params="280,224" || status=1
 
 	"$dir/server/tools/allthemesgen" \
 	  --converter-dir="$bin" \
 	  --src="$dir/sdkjs/slide/themes" \
 	  --output="$dir/sdkjs/common/Images" \
 	  --postfix="android" \
-	  --params="280,224"
+	  --params="280,224" || status=1
 	echo Done
 
 	echo -n Generating js caches, please wait...
-	"$bin/x2t" -create-js-cache
+	"$bin/x2t" -create-js-cache || status=1
 	echo Done
 
 	# Remove gzipped files
@@ -194,7 +204,8 @@ as_ds sh -c '
 	if [ -e "$stage/.closed" ]; then
 		chmod -R a-w "$dir/sdkjs" "$dir/fonts"
 	fi
-' sh "$DIR" "$STAGE"
+	exit "$status"
+' sh "$DIR" "$STAGE" || failed=1
 
 #Restart web-site and converter
 if [ "$ONLYOFFICE_DATA_CONTAINER" != "true" ]; then
@@ -206,4 +217,9 @@ if [ "$ONLYOFFICE_DATA_CONTAINER" != "true" ]; then
     supervisorctl restart converter
   fi
   documentserver-flush-cache.sh
+fi
+
+if [ -n "$failed" ]; then
+	echo "$0: a step failed, see the messages above" >&2
+	exit 1
 fi

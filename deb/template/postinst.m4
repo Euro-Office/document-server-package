@@ -401,8 +401,9 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
     chown root:root ${CONF_DIR}/logrotate/*
 
 		# generate allfonts.js, thumbnail and cache_tag
+		# A failed font step does not stop the installation; the script says what failed.
 		if [ -z "$DS_DOCKER_INSTALLATION" ]; then
-			documentserver-generate-allfonts.sh true
+			documentserver-generate-allfonts.sh true || echo "The font files were not fully updated; run documentserver-generate-allfonts.sh again to retry." >&2
 			documentserver-flush-cache.sh -r false
 		fi
 
@@ -455,7 +456,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 	;;
 	
 	triggered)
-		documentserver-generate-allfonts.sh true
+		documentserver-generate-allfonts.sh true || echo "The font files were not fully updated; run documentserver-generate-allfonts.sh again to retry." >&2
 		documentserver-flush-cache.sh
 	;;
 	
