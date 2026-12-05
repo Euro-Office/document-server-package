@@ -92,9 +92,10 @@ echo cache > "$www/sdkjs/word/sdk-all.cache"
 [ ! -e "$root/cache-fails" ] || exit 1
 exit 0
 EOF
-for stub in pgrep systemctl supervisorctl documentserver-flush-cache.sh; do
+for stub in pgrep systemctl supervisorctl; do
   printf '#!/bin/sh\nexit 1\n' > "$root/stubs/$stub"
 done
+printf '#!/bin/sh\n[ ! -e "%s" ] || exit 1\n' "$root/flush-fails" > "$root/stubs/documentserver-flush-cache.sh"
 chmod 755 "$tools"/* "$bin/x2t" "$root/stubs"/*
 
 script="$root/generate-allfonts.sh"
@@ -112,7 +113,7 @@ bad() { echo "::error::$1"; fail=1; }
 
 reset() {
   rm -rf "$runs" "$sids" "$fds" "$root/link-stage" "$root/pipe-stage" "$root/big-stage" "$root/full-stage" \
-    "$root/fontsgen-fails" "$root/themes-fails" "$root/cache-fails" \
+    "$root/fontsgen-fails" "$root/themes-fails" "$root/cache-fails" "$root/flush-fails" \
     "$bin/AllFonts.js" "$bin/font_selection.bin" "$bin/fonts.log"
   : > "$runs"; chmod 666 "$runs"; : > "$sids"; chmod 666 "$sids"; : > "$fds"; chmod 666 "$fds"
   if [ -n "$as_root_with_ds" ]; then
@@ -166,6 +167,19 @@ for step in fontsgen themes:plain themes:ios themes:android cache; do
     ok "a failing $step step: exit 1, the other steps ran"
   else
     bad "a failing $step step: exit $status"
+  fi
+done
+
+# Without the argument "true" the script also flushes the cache; when that
+# fails, so does the run.
+for flush in works fails; do
+  reset
+  [ "$flush" = works ] || : > "$root/flush-fails"
+  status=0; PATH="$root/stubs:$PATH" timeout 120 sh "$script" < "$input" > /dev/null 2>&1 || status=$?
+  if [ "$status" -eq "$( [ "$flush" = works ] && echo 0 || echo 1 )" ]; then
+    ok "without 'true', the cache flush $flush: exit $status"
+  else
+    bad "without 'true', the cache flush $flush: exit $status"
   fi
 done
 
@@ -225,11 +239,11 @@ if [ -n "$as_root_with_ds" ]; then
   reset
   echo "root only" > "$root/root-only"; chmod 600 "$root/root-only"
   : > "$root/link-stage"
-  run || true
-  if ! grep -qs 'root only' "$bin/fonts.log"; then
+  status=0; run || status=$?
+  if [ "$status" -eq 1 ] && ! grep -qs 'root only' "$bin/fonts.log"; then
     ok "a link among the generated files is not copied"
   else
-    bad "the file behind a link among the generated files was copied"
+    bad "a link among the generated files: exit $status, $(grep -c 'root only' "$bin/fonts.log" 2> /dev/null) copies"
   fi
   if ls -A "$bin" | grep -q '^\.'; then bad "temporary files left after a file was not copied"; else ok "no temporary files left after a file was not copied"; fi
   if [ "$(stages)" = "$stages_before" ]; then ok "the generators' folder was removed after a file was not copied"; else bad "a folder of the generators was left in /tmp"; fi
@@ -249,11 +263,11 @@ if [ -n "$as_root_with_ds" ]; then
   reset
   mkdir "$root/elsewhere"
   ln -s "$root/elsewhere" "$bin/AllFonts.js"
-  run || true
-  if [ -f "$bin/AllFonts.js" ] && [ ! -L "$bin/AllFonts.js" ] && [ -z "$(ls -A "$root/elsewhere")" ]; then
+  status=0; run || status=$?
+  if [ "$status" -eq 0 ] && [ -f "$bin/AllFonts.js" ] && [ ! -L "$bin/AllFonts.js" ] && [ -z "$(ls -A "$root/elsewhere")" ]; then
     ok "a link to a folder in place of AllFonts.js is replaced"
   else
-    bad "the link to a folder in place of AllFonts.js was followed"
+    bad "the link to a folder in place of AllFonts.js: exit $status, followed or kept"
   fi
   rm -rf "$root/elsewhere"
 
