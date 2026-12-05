@@ -216,7 +216,7 @@ if [ "$ONLYOFFICE_DATA_CONTAINER" != "true" ]; then
     supervisorctl restart docservice
     supervisorctl restart converter
   fi
-  documentserver-flush-cache.sh
+  documentserver-flush-cache.sh || failed=1
 fi
 
 if [ -n "$failed" ]; then
