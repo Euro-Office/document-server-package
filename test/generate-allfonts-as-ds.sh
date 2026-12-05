@@ -6,8 +6,9 @@
 # sudo. Checks that the generators run as ds in a session of their own, that
 # root writes nothing in the folders of ds, and that the files of the converter
 # end up owned by root with the content ds generated, and only while the
-# converter's folder belongs to root alone. The generators are stubs that write
-# what the real ones write, to the paths they get.
+# converter's folder belongs to root alone, and that a step that fails or is
+# refused makes the script end with a failure. The generators are stubs that
+# write what the real ones write, to the paths they get.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -66,15 +67,20 @@ if [ -e "$root/full-stage" ]; then
   ulimit -S -f unlimited
   head -c 2000 /dev/zero > "\$all"
 fi
+[ ! -e "$root/fontsgen-fails" ] || exit 1
 exit 0
 EOF
 cat > "$tools/allthemesgen" <<EOF
 #!/bin/sh
 echo "allthemesgen \$(id -un) \$(cat "$bin/AllFonts.js" 2> /dev/null)" >> "$runs"
+postfix=plain
 for a in "\$@"; do
-  case "\$a" in --output=*) out=\${a#*=} ;; esac
+  case "\$a" in --output=*) out=\${a#*=} ;; --postfix=*) postfix=\${a#*=} ;; esac
 done
 echo theme > "\$out/themes_thumbnail.png"
+# The file themes-fails names the one run that fails.
+[ "\$(cat "$root/themes-fails" 2> /dev/null)" != "\$postfix" ] || exit 1
+exit 0
 EOF
 cat > "$bin/x2t" <<EOF
 #!/bin/sh
@@ -83,6 +89,8 @@ cut -d' ' -f6 /proc/\$\$/stat >> "$sids"
 open=; for n in 3 4 5 6 7 8 9; do [ ! -e /proc/\$\$/fd/\$n ] || open="\$open \$n"; done
 echo "\$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$(readlink /proc/\$\$/fd/2) open:\$open" >> "$fds"
 echo cache > "$www/sdkjs/word/sdk-all.cache"
+[ ! -e "$root/cache-fails" ] || exit 1
+exit 0
 EOF
 for stub in pgrep systemctl supervisorctl documentserver-flush-cache.sh; do
   printf '#!/bin/sh\nexit 1\n' > "$root/stubs/$stub"
@@ -104,6 +112,7 @@ bad() { echo "::error::$1"; fail=1; }
 
 reset() {
   rm -rf "$runs" "$sids" "$fds" "$root/link-stage" "$root/pipe-stage" "$root/big-stage" "$root/full-stage" \
+    "$root/fontsgen-fails" "$root/themes-fails" "$root/cache-fails" \
     "$bin/AllFonts.js" "$bin/font_selection.bin" "$bin/fonts.log"
   : > "$runs"; chmod 666 "$runs"; : > "$sids"; chmod 666 "$sids"; : > "$fds"; chmod 666 "$fds"
   if [ -n "$as_root_with_ds" ]; then
@@ -147,6 +156,18 @@ fi
 if ls -A "$bin" | grep -q '^\.'; then bad "temporary files left in the converter's folder"; else ok "no temporary files left"; fi
 if [ -z "$(find "$www" -name '*.gz')" ]; then ok "old .gz files removed"; else bad "old .gz files kept: $(find "$www" -name '*.gz')"; fi
 if [ "$(stages)" = "$stages_before" ]; then ok "the generators' folder was removed"; else bad "a folder of the generators was left in /tmp"; fi
+
+# A generator that fails: the run ends with a failure, the steps after it still ran.
+for step in fontsgen themes:plain themes:ios themes:android cache; do
+  reset
+  echo "${step#*:}" > "$root/${step%%:*}-fails"
+  status=0; run || status=$?
+  if [ "$status" -eq 1 ] && [ "$(cat "$bin/AllFonts.js" 2> /dev/null)" = all-fonts ] && grep -q '^x2t' "$runs"; then
+    ok "a failing $step step: exit 1, the other steps ran"
+  else
+    bad "a failing $step step: exit $status"
+  fi
+done
 
 if [ -n "$as_root_with_ds" ]; then
   # Who ran the generators: the editor scripts, themes and fonts belong to ds.
@@ -218,7 +239,7 @@ if [ -n "$as_root_with_ds" ]; then
   reset
   : > "$root/pipe-stage"
   status=0; run || status=$?
-  if [ "$status" -ne 124 ] && [ ! -e "$bin/fonts.log" ] && [ "$(cat "$bin/AllFonts.js")" = all-fonts ]; then
+  if [ "$status" -eq 1 ] && [ ! -e "$bin/fonts.log" ] && [ "$(cat "$bin/AllFonts.js")" = all-fonts ]; then
     ok "a pipe among the outputs is not copied"
   else
     bad "a pipe among the outputs: exit $status"
@@ -241,9 +262,10 @@ if [ -n "$as_root_with_ds" ]; then
   for writable in "$bin" "$www/server"; do
     reset
     chown ds "$writable"
-    run || true
-    if [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ] && [ "$(cut -d' ' -f2 "$runs" | sort -u)" = ds ]; then
-      ok "nothing copied while ${writable#"$root"/} belongs to ds"
+    status=0; run || status=$?
+    if [ "$status" -eq 1 ] && [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ] \
+       && [ "$(cut -d' ' -f2 "$runs" | sort -u)" = ds ]; then
+      ok "nothing copied while ${writable#"$root"/} belongs to ds, exit 1"
     else
       bad "files copied while ${writable#"$root"/} belongs to ds"
     fi
@@ -252,8 +274,12 @@ if [ -n "$as_root_with_ds" ]; then
   for mode in 775 757; do
     reset
     chmod "$mode" "$bin"
-    run || true
-    if [ ! -e "$bin/AllFonts.js" ]; then ok "nothing copied while the converter's folder has mode $mode"; else bad "files copied into a folder with mode $mode"; fi
+    status=0; run || status=$?
+    if [ "$status" -eq 1 ] && [ ! -e "$bin/AllFonts.js" ]; then
+      ok "nothing copied while the converter's folder has mode $mode, exit 1"
+    else
+      bad "a folder with mode $mode: exit $status, $(ls -A "$bin" | tr '\n' ' ')"
+    fi
     chmod 755 "$bin"
   done
 
@@ -268,15 +294,15 @@ if [ -n "$as_root_with_ds" ]; then
       written) chown ds "$www" ;;
       *) chown "$owner" "$root/area" ;;
     esac
-    run || true
+    status=0; run || status=$?
     if [ "$owner" = root ]; then
-      if [ "$(cat "$root/area/real/server/FileConverter/bin/AllFonts.js" 2> /dev/null)" = all-fonts ]; then
+      if [ "$status" -eq 0 ] && [ "$(cat "$root/area/real/server/FileConverter/bin/AllFonts.js" 2> /dev/null)" = all-fonts ]; then
         ok "converter's folder behind a link, real path of root: files copied"
       else
         bad "converter's folder behind a link, real path of root: files not copied"
       fi
-    elif [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ]; then
-      ok "nothing copied while a folder on the $( [ "$owner" = ds ] && echo real || echo written ) path belongs to ds"
+    elif [ "$status" -eq 1 ] && [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ]; then
+      ok "exit 1, nothing copied while a folder on the $( [ "$owner" = ds ] && echo real || echo written ) path belongs to ds"
     else
       bad "files copied while a folder on the $( [ "$owner" = ds ] && echo real || echo written ) path belongs to ds"
     fi
@@ -286,8 +312,8 @@ if [ -n "$as_root_with_ds" ]; then
   # A file larger than the limit is not copied, one of exactly the limit is.
   reset
   : > "$root/big-stage"
-  run "$small" || true
-  if [ "$(cat "$bin/AllFonts.js")" = all-fonts ] && [ ! -e "$bin/fonts.log" ] \
+  status=0; run "$small" || status=$?
+  if [ "$status" -eq 1 ] && [ "$(cat "$bin/AllFonts.js")" = all-fonts ] && [ ! -e "$bin/fonts.log" ] \
      && ! ls -A "$bin" | grep -q '^\.'; then
     ok "a file over the size limit is not copied, one at the limit is"
   else
@@ -298,8 +324,8 @@ if [ -n "$as_root_with_ds" ]; then
   # full disk): the cut-off file is not put in place, nothing is left behind.
   reset
   : > "$root/full-stage"
-  (ulimit -S -f 1; run) || true
-  if [ ! -e "$bin/AllFonts.js" ] && [ "$(cat "$bin/fonts.log")" = fonts-log ] && ! ls -A "$bin" | grep -q '^\.'; then
+  status=0; (ulimit -S -f 1; run) || status=$?
+  if [ "$status" -eq 1 ] && [ ! -e "$bin/AllFonts.js" ] && [ "$(cat "$bin/fonts.log")" = fonts-log ] && ! ls -A "$bin" | grep -q '^\.'; then
     ok "a file root could not write completely is not put in place"
   else
     bad "a file root could not write completely: $(ls -lA "$bin" | tr '\n' ' ')"
@@ -309,8 +335,8 @@ if [ -n "$as_root_with_ds" ]; then
   # it): nothing temporary is left in the converter's folder.
   reset
   mkdir "$bin/AllFonts.js"; : > "$bin/AllFonts.js/keep"
-  run || true
-  if [ -e "$bin/AllFonts.js/keep" ] && [ "$(cat "$bin/fonts.log")" = fonts-log ] && ! ls -A "$bin" | grep -q '^\.'; then
+  status=0; run || status=$?
+  if [ "$status" -eq 1 ] && [ -e "$bin/AllFonts.js/keep" ] && [ "$(cat "$bin/fonts.log")" = fonts-log ] && ! ls -A "$bin" | grep -q '^\.'; then
     ok "a file that cannot be put in place leaves nothing behind"
   else
     bad "a file that could not be put in place: $(ls -A "$bin" | tr '\n' ' ')"
