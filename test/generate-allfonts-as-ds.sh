@@ -75,6 +75,7 @@ for a in "\$@"; do
   case "\$a" in --output=*) out=\${a#*=} ;; esac
 done
 echo theme > "\$out/themes_thumbnail.png"
+[ ! -e "$root/fail-themes" ]
 EOF
 cat > "$bin/x2t" <<EOF
 #!/bin/sh
@@ -103,7 +104,7 @@ ok() { echo "ok   $1"; }
 bad() { echo "::error::$1"; fail=1; }
 
 reset() {
-  rm -rf "$runs" "$sids" "$fds" "$root/link-stage" "$root/pipe-stage" "$root/big-stage" "$root/full-stage" \
+  rm -rf "$runs" "$sids" "$fds" "$root/fail-themes" "$root/link-stage" "$root/pipe-stage" "$root/big-stage" "$root/full-stage" \
     "$bin/AllFonts.js" "$bin/font_selection.bin" "$bin/fonts.log"
   : > "$runs"; chmod 666 "$runs"; : > "$sids"; chmod 666 "$sids"; : > "$fds"; chmod 666 "$fds"
   if [ -n "$as_root_with_ds" ]; then
@@ -147,6 +148,11 @@ fi
 if ls -A "$bin" | grep -q '^\.'; then bad "temporary files left in the converter's folder"; else ok "no temporary files left"; fi
 if [ -z "$(find "$www" -name '*.gz')" ]; then ok "old .gz files removed"; else bad "old .gz files kept: $(find "$www" -name '*.gz')"; fi
 if [ "$(stages)" = "$stages_before" ]; then ok "the generators' folder was removed"; else bad "a folder of the generators was left in /tmp"; fi
+
+# A generator fails: the run fails too, so that the admin panel reports it.
+reset
+: > "$root/fail-themes"
+if run; then bad "a failed generator: exit 0"; else ok "a failed generator makes the run fail"; fi
 
 if [ -n "$as_root_with_ds" ]; then
   # Who ran the generators: the editor scripts, themes and fonts belong to ds.
@@ -241,11 +247,11 @@ if [ -n "$as_root_with_ds" ]; then
   for writable in "$bin" "$www/server"; do
     reset
     chown ds "$writable"
-    run || true
-    if [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ] && [ "$(cut -d' ' -f2 "$runs" | sort -u)" = ds ]; then
-      ok "nothing copied while ${writable#"$root"/} belongs to ds"
+    status=0; run || status=$?
+    if [ "$status" -ne 0 ] && [ ! -e "$bin/AllFonts.js" ] && [ ! -e "$bin/fonts.log" ] && [ "$(cut -d' ' -f2 "$runs" | sort -u)" = ds ]; then
+      ok "nothing copied while ${writable#"$root"/} belongs to ds, the run fails"
     else
-      bad "files copied while ${writable#"$root"/} belongs to ds"
+      bad "files copied or exit 0 while ${writable#"$root"/} belongs to ds (exit $status)"
     fi
     chown root "$writable"
   done
