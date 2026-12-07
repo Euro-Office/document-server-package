@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Euro-Office contributors
+# Modified by Euro-Office contributors, see MODIFICATIONS.txt
+
 PWD := $(shell pwd)
 CURL := curl -s -L -o
 TOUCH := touch
@@ -66,6 +69,12 @@ DOCUMENTSERVER_FILES += $(DOCUMENTSERVER)/sdkjs-plugins
 3RD_PARTY_LICENSE_FILES += $(DOCUMENTSERVER)/server/LICENSE.txt 
 3RD_PARTY_LICENSE_FILES += $(DOCUMENTSERVER)/server/3rd-Party.txt 
 3RD_PARTY_LICENSE_FILES += $(DOCUMENTSERVER)/server/license
+
+# Records of the repos whose code the documentserver bundle ships, in the
+# DocumentServer checkout layout (SOURCE_ROOT is DocumentServer itself and holds
+# the sibling submodules).
+SOURCE_ROOT ?= ..
+MODIFICATIONS_PARTS ?= $(foreach repo,core sdkjs web-apps server sdkjs-forms,$(SOURCE_ROOT)/$(repo)/MODIFICATIONS.txt) $(SOURCE_ROOT)/MODIFICATIONS.txt MODIFICATIONS.txt
 
 LICENSE_FILE := $(firstword $(wildcard $(BRANDING_DIR)/common/documentserver/license/$(PACKAGE_NAME)/LICENSE.txt) LICENSE)
 HTMLFILEINTERNAL = $(DOCUMENTSERVER)/server/FileConverter/bin/HtmlFileInternal/HtmlFileInternal
@@ -298,7 +307,13 @@ M4_PARAMS += -D M4_DEV_NULL='$(DEV_NULL)'
 M4_PARAMS += -D M4_PACKAGE_SERVICES='$(PACKAGE_SERVICES)'
 CURRENT_YEAR := $(shell date +"%Y")
 M4_PARAMS += -D M4_CURRENT_YEAR=$(CURRENT_YEAR)
-M4_PARAMS += -D M4_CONTRIBUTORS_YEARS=$(if $(filter 2026,$(CURRENT_YEAR)),2026,2026-$(CURRENT_YEAR))
+M4_PARAMS += -D M4_CONTRIBUTORS_YEARS=2025-$(CURRENT_YEAR)
+
+# The commits of this build, product repo first, e.g.
+# "DocumentServer=<sha> core=<sha> ...". Without them NOTICE names the org.
+SOURCE_COMMITS = $(subst =, ,$(BUILD_COMMITS))
+NOTICE_PARAMS = -D M4_SOURCE_REPO='$(word 1,$(SOURCE_COMMITS))' -D M4_SOURCE_COMMIT='$(word 2,$(SOURCE_COMMITS))' \
+	-D M4_COMPONENT_COMMITS="$$(printf '%s %s\n' $(wordlist 3,$(words $(SOURCE_COMMITS)),$(SOURCE_COMMITS)))"
 
 RPMBUILD_BINARY_PAYLOAD ?= w9T$(shell nproc).xzdio
 
@@ -397,8 +412,24 @@ ifeq ($(PLATFORM),win)
 	cat exe/license/3rd-Party.txt >> $(DOCUMENTSERVER)/3rd-Party.txt
 endif
 
+	# The third-party lists of core, web-apps and sdkjs, linking the licence texts they ship
+	{ echo; sed 's|LICENSES/|license/core/|g' $(SOURCE_ROOT)/core/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
+	mkdir -p $(DOCUMENTSERVER)/license/core
+	cp -f -t $(DOCUMENTSERVER)/license/core $(SOURCE_ROOT)/core/LICENSES/*
+	{ echo; sed 's|LICENSES/|license/web-apps/|g' $(SOURCE_ROOT)/web-apps/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
+	mkdir -p $(DOCUMENTSERVER)/license/web-apps
+	cp -f -t $(DOCUMENTSERVER)/license/web-apps $(SOURCE_ROOT)/web-apps/LICENSES/*
+	{ echo; sed 's|LICENSES/|license/sdkjs/|g' $(SOURCE_ROOT)/sdkjs/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
+	mkdir -p $(DOCUMENTSERVER)/license/sdkjs
+	cp -f -t $(DOCUMENTSERVER)/license/sdkjs $(SOURCE_ROOT)/sdkjs/LICENSES/*
+	# The npm packages in the server binaries: list and texts from the server build
+	{ echo; cat $(DOCUMENTSERVER)/license/server/3DPARTY.md; } >> $(DOCUMENTSERVER)/3rd-Party.txt
+
 	cp -f -t $(DOCUMENTSERVER) $(LICENSE_FILE) LICENSE-CC.txt
-	m4 $(M4_PARAMS) NOTICE.m4 > $(DOCUMENTSERVER)/NOTICE
+	# nginx serves web-apps/, so the editors' About links the licence offline
+	cp -f $(LICENSE_FILE) $(DOCUMENTSERVER)/web-apps/LICENSE.txt
+	m4 $(M4_PARAMS) $(NOTICE_PARAMS) NOTICE.m4 > $(DOCUMENTSERVER)/NOTICE
+	./combine-modifications.sh $(MODIFICATIONS_PARTS) > $(DOCUMENTSERVER)/MODIFICATIONS.txt
 
 	chmod u+x $(DOCUMENTSERVER)/server/FileConverter/bin/x2t$(EXEC_EXT)
 	#chmod u+x $(DOCUMENTSERVER)/server/FileConverter/bin/docbuilder$(EXEC_EXT)

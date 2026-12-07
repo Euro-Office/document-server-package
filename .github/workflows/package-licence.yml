@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Euro-Office contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: Package licence metadata
+
+on:
+  pull_request:
+    paths:
+      - 'Makefile'
+      - '*.m4'
+      - 'combine-modifications.sh'
+      - 'deb/**'
+      - 'exe/**'
+      - 'test/**'
+      - 'LICENSE*'
+      - '.github/workflows/package-licence.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'Makefile'
+      - '*.m4'
+      - 'combine-modifications.sh'
+      - 'deb/**'
+      - 'exe/**'
+      - 'test/**'
+      - 'LICENSE*'
+      - '.github/workflows/package-licence.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: [self-hosted, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Render debian/copyright and NOTICE and check the licence notices
+        run: test/licence-metadata.sh

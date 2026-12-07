@@ -1,3 +1,5 @@
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 include(variables.m4)
 License: AGPL-3.0-only AND CC-BY-SA-4.0 AND Apache-2.0
 

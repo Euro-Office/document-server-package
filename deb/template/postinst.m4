@@ -1,4 +1,6 @@
 #!/bin/bash
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 # postinst script for M4_ONLYOFFICE_VALUE
 #
 # see: dh_installdeb(1)
@@ -391,7 +393,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 
 		# generate allfonts.js, thumbnail and cache_tag
 		if [ -z "$DS_DOCKER_INSTALLATION" ]; then
-			documentserver-generate-allfonts.sh true
+			documentserver-generate-allfonts.sh true || echo "Generating the fonts failed, run documentserver-generate-allfonts.sh again" >&2
 			documentserver-flush-cache.sh -r false
 		fi
 
@@ -444,7 +446,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 	;;
 	
 	triggered)
-		documentserver-generate-allfonts.sh true
+		documentserver-generate-allfonts.sh true || echo "Generating the fonts failed, run documentserver-generate-allfonts.sh again" >&2
 		documentserver-flush-cache.sh
 	;;
 	
