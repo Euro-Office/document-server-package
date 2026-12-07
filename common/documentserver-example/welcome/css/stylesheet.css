@@ -21,6 +21,12 @@
  * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
+@font-face {
+    font-family: 'Open Sans';
+    src: url('../fonts/OpenSans.ttf') format('truetype');
+    font-weight: 300 800;
+}
+
  html {
     height: 100%;
     width: 100%;
