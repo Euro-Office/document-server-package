@@ -106,17 +106,27 @@ as_ds sh -c '
 	chmod -R u+w "$dir/sdkjs" "$dir/fonts"
 	export LD_LIBRARY_PATH="$dir/server/FileConverter/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
+	web="$dir/sdkjs/common/AllFonts.js"
+	: > "$stage/.started"
+
 	echo -n Generating AllFonts.js, please wait...
 	"$dir/server/tools/allfontsgen" \
 	  --input="$dir/core-fonts" \
 	  --input="$dir/../Data/custom-fonts" \
-	  --allfonts-web="$dir/sdkjs/common/AllFonts.js" \
+	  --allfonts-web="$web" \
 	  --allfonts="$stage/AllFonts.js" \
 	  --images="$dir/sdkjs/common/Images" \
 	  --selection="$stage/font_selection.bin" \
 	  --output-web="$dir/fonts" \
 	  --use-system="true" \
 	  --use-system-user-fonts="false" || exit 1
+	# allfontsgen ends with 0 also when it could not write a file, and an old
+	# AllFonts.js must not pass for a new one: the editors load this file.
+	if [ ! -s "$web" ] || [ ! "$web" -nt "$stage/.started" ]; then
+		echo
+		echo "$web was not written" >&2
+		exit 1
+	fi
 	echo Done
 ' sh "$DIR" "$STAGE" || failed=1
 
