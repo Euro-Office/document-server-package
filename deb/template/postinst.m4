@@ -1,4 +1,6 @@
 #!/bin/bash
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 # postinst script for M4_ONLYOFFICE_VALUE
 #
 # see: dh_installdeb(1)
@@ -268,7 +270,7 @@ setup_nginx(){
 	  cp -f ${DS_CONF}.tmpl ${DS_CONF}
 	  
 	  # generate secure link
-	  [ -z "$DS_DOCKER_INSTALLATION" ] && documentserver-update-securelink.sh -s $(tr -dc A-Za-z0-9 </dev/urandom | head -c 20) -r false
+	  [ -z "$DS_DOCKER_INSTALLATION" ] && documentserver-update-securelink.sh -r false
   elif ! grep -q secure_link_secret $DS_CONF; then
 	  sed '/server_tokens/a \ \ set $secure_link_secret verysecretstring;' -i $DS_CONF
   fi
@@ -391,7 +393,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 
 		# generate allfonts.js, thumbnail and cache_tag
 		if [ -z "$DS_DOCKER_INSTALLATION" ]; then
-			documentserver-generate-allfonts.sh true
+			documentserver-generate-allfonts.sh true || echo "Generating the fonts failed, run documentserver-generate-allfonts.sh again" >&2
 			documentserver-flush-cache.sh -r false
 		fi
 
@@ -428,9 +430,11 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 				fi
 			done
 			
-			for SVC in ds-example ifelse('M4_DS_ADMINPANEL_ENABLE','1',`ds-adminpanel',`'); do
+			for SVC in ds-metrics ds-example ifelse('M4_DS_ADMINPANEL_ENABLE','1',`ds-adminpanel',`'); do
 				if [ -e /usr/lib/systemd/system/$SVC.service ]; then
-					systemctl is-active --quiet "$SVC" && systemctl restart "$SVC"
+					if systemctl is-active --quiet "$SVC" || systemctl is-enabled --quiet "$SVC"; then
+						systemctl restart "$SVC"
+					fi
 				fi
 			done
 
@@ -444,7 +448,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 	;;
 	
 	triggered)
-		documentserver-generate-allfonts.sh true
+		documentserver-generate-allfonts.sh true || echo "Generating the fonts failed, run documentserver-generate-allfonts.sh again" >&2
 		documentserver-flush-cache.sh
 	;;
 	

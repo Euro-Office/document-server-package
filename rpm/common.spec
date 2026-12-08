@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Euro-Office contributors
+# Modified by Euro-Office contributors, see MODIFICATIONS.txt
+
 Summary: %{_package_summary}
 Name: %{_package_name}
 Version: %{_product_version}
@@ -399,11 +402,13 @@ systemctl daemon-reload
 for SVC in %{package_services}; do
   if [ -e /usr/lib/systemd/system/$SVC.service ]; then
     systemctl enable $SVC
-    systemctl restart $SVC
+    if [ "$IS_UPGRADE" = "true" ]; then
+      systemctl restart $SVC
+    fi
   fi
 done
 
-for SVC in ds-example %{?adminpanel:ds-adminpanel}; do
+for SVC in ds-metrics ds-example %{?adminpanel:ds-adminpanel}; do
   if [ -e /usr/lib/systemd/system/$SVC.service ]; then
     systemctl is-active --quiet "$SVC" && systemctl restart "$SVC"
   fi
@@ -429,7 +434,7 @@ case "$1" in
     # Uninstall
     # disconnect all users and stop running services
     documentserver-prepare4shutdown.sh
-    for SVC in %{package_services} ds-example %{?adminpanel:ds-adminpanel}; do
+    for SVC in %{package_services} ds-metrics ds-example %{?adminpanel:ds-adminpanel}; do
       if [ -e /usr/lib/systemd/system/$SVC.service ]; then
         systemctl stop $SVC
       fi

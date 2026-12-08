@@ -1,3 +1,5 @@
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 #welcome page
 location = / { return 302 $the_scheme://$the_host$the_prefix/welcome/; }
 
@@ -87,6 +89,7 @@ location ~* ^(\/[\d]+\.[\d]+\.[\d]+[\.|-][\w]+)?\/(info)(\/.*)$ {
 #document formats discovery
 location ~ ^(\/[\d]+\.[\d]+\.[\d]+[\.|-][\w]+)?\/(meta\/formats)$ {
   add_header Cache-Control "public, max-age=31536000, immutable" always;
+  default_type application/json;
   # gzip_static on;
   alias M4_DS_ROOT/document-formats/onlyoffice-docs-formats.json;
 }
