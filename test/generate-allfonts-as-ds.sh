@@ -191,6 +191,21 @@ if [ -n "$as_root_with_ds" ]; then
     bad "error output closed: exit 0 although only $(wc -l < "$runs") generators ran"
   fi
 
+  # sdkjs/common belongs to root, as after copying a new sdkjs over the
+  # installed one: allfontsgen cannot write AllFonts.js but ends with 0. The
+  # run must fail, an old AllFonts.js must not count as new.
+  reset
+  echo old-fonts > "$www/sdkjs/common/AllFonts.js"
+  touch -d '1 hour ago' "$www/sdkjs/common/AllFonts.js"
+  chown -R root:root "$www/sdkjs/common"
+  status=0; run || status=$?
+  if [ "$status" -ne 0 ]; then
+    ok "AllFonts.js not written for the editors: the run fails"
+  else
+    bad "AllFonts.js not written for the editors: exit 0"
+  fi
+  rm -f "$www/sdkjs/common/AllFonts.js"
+
   # An output in sdkjs that is a link to a file of another user: that file keeps
   # its content.
   reset
