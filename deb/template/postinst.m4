@@ -393,7 +393,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 
 		# generate allfonts.js, thumbnail and cache_tag
 		if [ -z "$DS_DOCKER_INSTALLATION" ]; then
-			documentserver-generate-allfonts.sh true
+			documentserver-generate-allfonts.sh true || echo "Generating the fonts failed, run documentserver-generate-allfonts.sh again" >&2
 			documentserver-flush-cache.sh -r false
 		fi
 
@@ -430,9 +430,11 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 				fi
 			done
 			
-			for SVC in ds-example ifelse('M4_DS_ADMINPANEL_ENABLE','1',`ds-adminpanel',`'); do
+			for SVC in ds-metrics ds-example ifelse('M4_DS_ADMINPANEL_ENABLE','1',`ds-adminpanel',`'); do
 				if [ -e /usr/lib/systemd/system/$SVC.service ]; then
-					systemctl is-active --quiet "$SVC" && systemctl restart "$SVC"
+					if systemctl is-active --quiet "$SVC" || systemctl is-enabled --quiet "$SVC"; then
+						systemctl restart "$SVC"
+					fi
 				fi
 			done
 
@@ -446,7 +448,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 	;;
 	
 	triggered)
-		documentserver-generate-allfonts.sh true
+		documentserver-generate-allfonts.sh true || echo "Generating the fonts failed, run documentserver-generate-allfonts.sh again" >&2
 		documentserver-flush-cache.sh
 	;;
 	
