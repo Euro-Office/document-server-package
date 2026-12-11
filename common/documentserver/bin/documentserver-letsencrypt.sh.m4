@@ -1,4 +1,6 @@
 #!/bin/bash
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 set -euo pipefail
 umask 022
 
