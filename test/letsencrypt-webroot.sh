@@ -26,7 +26,7 @@ written="$root/written"
 mkdir -p "$root/stubs" "$root/bin" "$root/etc/nginx" "$root/log" "$root/cron.d"
 
 script="$root/bin/documentserver-letsencrypt.sh"
-sed -e "s|M4_DS_ROOT|$www|g" -e "s|/etc/M4_DS_PREFIX/nginx|$root/etc/nginx|g" \
+sed -e "/^dnl /d" -e "s|M4_DS_ROOT|$www|g" -e "s|/etc/M4_DS_PREFIX/nginx|$root/etc/nginx|g" \
   -e "s|/var/log/|$root/log/|g" -e "s|/etc/cron.d/|$root/cron.d/|g" \
   common/documentserver/bin/documentserver-letsencrypt.sh.m4 > "$script"
 
