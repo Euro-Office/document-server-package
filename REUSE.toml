@@ -16,7 +16,6 @@ path = [
     "common/documentserver/bin/documentserver-jwt-status.sh.m4",
     "common/documentserver/bin/documentserver-letsencrypt.ps1",
     "common/documentserver/bin/documentserver-log-rotate.ps1",
-    "common/documentserver/bin/documentserver-pluginsmanager.sh.m4",
     "common/documentserver/bin/documentserver-prepare4shutdown.ps1",
     "common/documentserver/bin/documentserver-prepare4shutdown.sh.m4",
     "common/documentserver/bin/documentserver-static-gzip.sh.m4",
@@ -53,6 +52,7 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 path = [
     "common/documentserver/bin/documentserver-generate-allfonts.sh.m4",
     "common/documentserver/bin/documentserver-letsencrypt.sh.m4",
+    "common/documentserver/bin/documentserver-pluginsmanager.sh.m4",
     "common/documentserver/logrotate/ds.conf.m4",
     "common/documentserver/nginx/ds-ssl.conf.tmpl.m4",
     "common/documentserver/nginx/ds.conf.tmpl.m4",
