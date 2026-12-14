@@ -72,3 +72,9 @@ jobs:
         run: |
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/rpm-post-ownership.sh
+
+      # The ownership cases of the deb postinst need root and a ds account.
+      - name: deb package ownership, as root with a ds account
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/deb-postinst-ownership.sh
