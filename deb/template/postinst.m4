@@ -362,24 +362,28 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 		mkdir -p "$APP_DIR-example/files"
 		mkdir -p "$DIR/fonts"
 		
-		# grand owner rights for home dir for ds user
-		chown ds:ds -R "$DIR"*
-		# set up read-only access to prevent modification ds's home directory
-		chmod a-w -R "$DIR"*
-		# what the root owned scripts in /usr/bin run stays owned by root: the
-		# blanket chown above hands everything under here to ds, and the owner of
-		# a program is one chmod away from replacing what root will execute.  The
-		# directories count as much as the files: chmod a-w does not hold against
-		# the owner of a directory, who can make it writable again, and a ds
-		# writable directory lets ds swap out x2t no matter who owns the file in it.
-		# That goes for every directory on the way down, not only the last one:
-		# in a ds owned server/ ds can rename the root owned tools/ aside and put
-		# its own in its place.  Only the directories themselves change owner, what
-		# is in them keeps its owner.
+		# grand owner rights for home dir for ds user, except for what the root
+		# owned scripts in /usr/bin run: the owner of a program is one chmod away
+		# from replacing what root will execute, and chmod a-w does not hold
+		# against the owner of a directory, who can make it writable again and
+		# rename what is in it, root owned or not, to put its own in its place.
+		# So these programs, their libraries and every directory on the way down
+		# to them belong to root before anything is handed to ds, and they are
+		# never handed to ds, not even for the time it takes to go through the
+		# rest of the tree.  Of server/, FileConverter/, bin/ and npm/ only the
+		# entries named here stay root's, the rest in them goes to ds as before.
+		# chown -h and find -execdir do not follow links that ds may have put
+		# into its part of the tree.
 		for f in "$DIR" "$DIR"*/server "$DIR"*/server/FileConverter "$DIR"*/npm "$DIR"*/server/tools "$DIR"*/server/tools/* "$DIR"*/server/FileConverter/bin "$DIR"*/server/FileConverter/bin/x2t "$DIR"*/server/FileConverter/bin/*.so* "$DIR"*/npm/json
 		do
-			if [ -e "$f" ]; then chown root:root "$f"; fi
+			if [ -e "$f" ] || [ -L "$f" ]; then chown -h root:root "$f"; fi
 		done
+		for top in "$DIR"*
+		do
+			find "$top" \( -path "$DIR" -o -path "$top/server" -o -path "$top/server/FileConverter" -o -path "$top/npm" -o -path "$top/server/tools" -o -path "$top/server/tools/*" -o -path "$top/server/FileConverter/bin" -o -path "$top/server/FileConverter/bin/x2t" -o -path "$top/server/FileConverter/bin/*.so*" -o -path "$top/npm/json" \) -o -execdir chown -h ds:ds {} +
+		done
+		# set up read-only access to prevent modification ds's home directory
+		chmod a-w -R "$DIR"*
 		# The webroot of documentserver-letsencrypt.sh belongs to root as well:
 		# certbot runs as root, writes there and gives the folders it makes to
 		# the owner of the webroot. The chown above handed it to ds, so it is
