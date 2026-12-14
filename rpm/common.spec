@@ -169,10 +169,11 @@ rm -rf "%{buildroot}"
 %config %{_sysconfdir}/%{_ds_prefix}*/*.json
 %config %{_sysconfdir}/%{_ds_prefix}*/log4js/*.json
 
-%config %{_sysconfdir}/%{_ds_prefix}*/nginx/includes/*
-%config %{_sysconfdir}/%{_ds_prefix}/nginx/*.tmpl
+# nginx reads its configuration as root, so these files stay root owned
+%config %attr(440, root, root) %{_sysconfdir}/%{_ds_prefix}*/nginx/includes/*
+%config %attr(440, root, root) %{_sysconfdir}/%{_ds_prefix}/nginx/*.tmpl
 
-%config(noreplace) %{_sysconfdir}/%{_ds_prefix}/nginx/ds.conf
+%config(noreplace) %attr(440, root, root) %{_sysconfdir}/%{_ds_prefix}/nginx/ds.conf
 
 %config %attr(644, root, root) %{_sysconfdir}/%{_ds_prefix}/logrotate/*
 
@@ -260,6 +261,10 @@ case "$1" in
 esac
 
 if [ "$IS_UPGRADE" = "true" ]; then
+  # Earlier packages gave the nginx configuration to ds, and rpm keeps the
+  # owner of a changed ds.conf, so hand the files back to root
+  find %{_sysconfdir}/%{_ds_prefix}*/nginx -xdev ! -type l ! -user root -exec chown -h root:root {} +
+
   NGINX_CONF=%{_sysconfdir}/%{_ds_prefix}/nginx/ds.conf
   if [ -e $NGINX_CONF ] && ! grep -q secure_link_secret $NGINX_CONF; then
 	  sed '/server_tokens/a \ \ set $secure_link_secret verysecretstring;' -i $NGINX_CONF
