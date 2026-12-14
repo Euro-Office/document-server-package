@@ -70,3 +70,9 @@ jobs:
         run: |
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/letsencrypt-webroot.sh
+
+      # The ownership cases of the rpm %post need root and a ds account.
+      - name: rpm package ownership, as root with a ds account
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/rpm-post-ownership.sh
