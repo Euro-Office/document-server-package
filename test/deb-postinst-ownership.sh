@@ -19,7 +19,15 @@ error() {
   fail=1
 }
 
-block=$(awk '/# grand owner rights for home dir for ds user/{p=1} /# The webroot of documentserver-letsencrypt.sh/{exit} p' "$template")
+start='# grand owner rights for home dir for ds user'
+end='# The webroot of documentserver-letsencrypt.sh'
+for marker in "$start" "$end"; do
+  if [ "$(grep -c -F -- "$marker" "$template" || true)" != 1 ]; then
+    echo "::error::the line '$marker' must be in $template exactly once"
+    exit 1
+  fi
+done
+block=$(awk -v s="$start" -v e="$end" 'index($0, s) {p=1} index($0, e) {exit} p' "$template")
 if [ -z "$block" ]; then
   echo "::error::ownership block not found in $template"
   exit 1
@@ -31,7 +39,12 @@ fi
 # every chown and chgrp goes through PATH, the one PATH of its own is the one
 # of the hand-over find, and find hands entries to ds with -execdir. Then
 # update the lines here.
-code=$(printf '%s\n' "$block" | sed 's/^[[:space:]]*//' | grep -v -e '^#' -e '^$')
+# Only spaces and tabs are taken as indentation, as bash does; any other
+# byte outside printable ASCII fails.
+if printf '%s\n' "$block" | LC_ALL=C grep -q $'[^\t -~]'; then
+  error "the ownership block holds a byte other than printable ASCII or a tab"
+fi
+code=$(printf '%s\n' "$block" | LC_ALL=C sed $'s/^[ \t]*//' | grep -v -e '^#' -e '^$' || true)
 expected=$(
   cat << 'EOF'
 for f in "$DIR" "$DIR"/server "$DIR"/server/FileConverter "$DIR"/npm "$DIR"/server/tools "$DIR"/server/tools/* "$DIR"/server/FileConverter/bin "$DIR"/server/FileConverter/bin/x2t "$DIR"/server/FileConverter/bin/*.so* "$DIR"/npm/json
@@ -162,6 +175,7 @@ while IFS=$'\t' read -r -a call; do
   for a in "${args[@]}"; do
     case $a in
       -R | --recursive) recursive=1 ;;
+      --ref*) error "$cmd takes the owner from another file: ${call[*]:2}" ;;
       -*) ;;
       *) if [ -z "$owner" ]; then owner=$a; fi ;;
     esac
