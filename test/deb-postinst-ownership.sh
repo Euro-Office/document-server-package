@@ -24,12 +24,18 @@ if [ -z "$block" ]; then
   exit 1
 fi
 
-# Every chown in the block goes through PATH, so the wrapper below sees it, and
-# find hands entries to ds from inside their folder only.
-code=$(printf '%s\n' "$block" | grep -v '^[[:space:]]*#')
-case $code in
-  */chown*) error "the ownership block runs chown by an absolute path" ;;
-esac
+# Every chown in the block goes through the PATH the test sets, so the wrapper
+# below sees it, and find hands entries to ds from inside their folder only.
+# The one PATH of its own the block may set is the one of the hand-over find.
+own_path='PATH=/usr/sbin:/usr/bin:/sbin:/bin find '
+code=$(printf '%s\n' "$block" | grep -v '^[[:space:]]*#' | sed 's/[[:space:]]#.*$//')
+code=${code//"$own_path"/find }
+if printf '%s\n' "$code" | grep -Eq '(^|[[:space:];&|(])[^[:space:];&|()=]*/chown([[:space:];&|)]|$)'; then
+  error "the ownership block runs chown by a path"
+fi
+if printf '%s\n' "$code" | grep -Eq '(^|[^[:alnum:]_])PATH\+?=|(^|[[:space:];&|(])(env|command[[:space:]]+-p)([[:space:]]|$)'; then
+  error "the ownership block runs a command with a PATH other than the one of the hand-over find"
+fi
 case $code in
   *"-exec "*) error "the ownership block hands entries to ds with find -exec, not -execdir" ;;
 esac
@@ -84,23 +90,12 @@ EOF
 chmod 755 "$wrap/chown"
 : > "$root/calls"
 
-# The hand-over runs find with a PATH of its own; the wrapper goes in front of
-# it. The block itself runs with an empty entry in PATH, which find -execdir
-# refuses when it gets that PATH.
-own_path='PATH=/usr/sbin:/usr/bin:/sbin:/bin find '
-case $block in
-  *"$own_path"*) block=${block//"$own_path"/"PATH=$wrap:/usr/sbin:/usr/bin:/sbin:/bin find "} ;;
-  *) error "the hand-over find does not run with a PATH of its own" ;;
-esac
-if ! PATH="$wrap:$PATH:" DIR="$DIR" bash -c "set -e; $block"; then
-  error "the ownership block of $template stopped with an error"
-fi
-
 kept=("$DIR" "$DIR/server" "$DIR/server/FileConverter" "$DIR/server/FileConverter/bin"
   "$DIR/server/FileConverter/bin/x2t" "$DIR/server/FileConverter/bin/libgraphics.so"
   "$DIR/server/FileConverter/bin/libkernel.so.1" "$DIR/server/tools" "$DIR/server/tools/pluginsmanager"
   "$DIR/server/tools/allfontsgen" "$DIR/server/tools/link" "$DIR/npm" "$DIR/npm/json")
-# ds gets every other entry of the tree, links included.
+# ds gets every other entry of the tree, links included. The list is taken
+# before the block runs, so an entry that the block removes counts as missing.
 given=()
 while IFS= read -r p; do
   for k in "${kept[@]}"; do
@@ -110,6 +105,17 @@ while IFS= read -r p; do
   done
   given+=("$p")
 done < <(find "$DIR" "$DIR-example")
+
+# The hand-over runs find with a PATH of its own; the wrapper goes in front of
+# it. The block itself runs with an empty entry in PATH, which find -execdir
+# refuses when it gets that PATH.
+case $block in
+  *"$own_path"*) block=${block//"$own_path"/"PATH=$wrap:/usr/sbin:/usr/bin:/sbin:/bin find "} ;;
+  *) error "the hand-over find does not run with a PATH of its own" ;;
+esac
+if ! PATH="$wrap:$PATH:" DIR="$DIR" bash -c "set -e; $block"; then
+  error "the ownership block of $template stopped with an error"
+fi
 
 # 1. No chown call gives ds a kept path, or a folder above one with -R, and
 # every call that gives ds something works from inside the folder (./name, as
@@ -129,7 +135,11 @@ while IFS=$'\t' read -r -a call; do
       *) if [ -z "$owner" ]; then owner=$a; fi ;;
     esac
   done
-  [ "$owner" = ds:ds ] || continue
+  # Any owner other than root (ds, ds:, ds:root, a number, a group) counts as
+  # giving the path away.
+  case $owner in
+    root | root: | root:root | root:0 | 0 | 0: | 0:0 | 0:root) continue ;;
+  esac
   ds_calls=$((ds_calls + 1))
   seen=0
   for a in "${args[@]}"; do
