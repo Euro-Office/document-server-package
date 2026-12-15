@@ -24,9 +24,19 @@ if [ -z "$block" ]; then
   exit 1
 fi
 
+# Every chown in the block goes through PATH, so the wrapper below sees it, and
+# find hands entries to ds from inside their folder only.
+code=$(printf '%s\n' "$block" | grep -v '^[[:space:]]*#')
+case $code in
+  */chown*) error "the ownership block runs chown by an absolute path" ;;
+esac
+case $code in
+  *"-exec "*) error "the ownership block hands entries to ds with find -exec, not -execdir" ;;
+esac
+
 if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
   echo "skip: the ownership cases need root and a ds account"
-  exit 0
+  exit "$fail"
 fi
 
 root=$(mktemp -d)
@@ -89,10 +99,17 @@ fi
 kept=("$DIR" "$DIR/server" "$DIR/server/FileConverter" "$DIR/server/FileConverter/bin"
   "$DIR/server/FileConverter/bin/x2t" "$DIR/server/FileConverter/bin/libgraphics.so"
   "$DIR/server/FileConverter/bin/libkernel.so.1" "$DIR/server/tools" "$DIR/server/tools/pluginsmanager"
-  "$DIR/server/tools/allfontsgen" "$DIR/npm" "$DIR/npm/json")
-given=("$DIR/server/DocService" "$DIR/server/DocService/docservice" "$DIR/server/FileConverter/bin/DoctRenderer.config"
-  "$DIR/npm/package.json" "$DIR/web-apps" "$DIR/web-apps/apps/api.js" "$DIR/sdkjs-plugins" "$DIR-example"
-  "$DIR-example/files/example.docx")
+  "$DIR/server/tools/allfontsgen" "$DIR/server/tools/link" "$DIR/npm" "$DIR/npm/json")
+# ds gets every other entry of the tree, links included.
+given=()
+while IFS= read -r p; do
+  for k in "${kept[@]}"; do
+    if [ "$p" = "$k" ]; then
+      continue 2
+    fi
+  done
+  given+=("$p")
+done < <(find "$DIR" "$DIR-example")
 
 # 1. No chown call gives ds a kept path, or a folder above one with -R, and
 # every call that gives ds something works from inside the folder (./name, as
