@@ -27,6 +27,12 @@ for marker in "$start" "$end"; do
     exit 1
   fi
 done
+# Some awk versions end a line at a NUL byte while bash skips the byte and
+# runs the rest, so a template with a NUL byte is not read at all.
+if [ "$(tr -cd '\000' < "$template" | wc -c)" -ne 0 ]; then
+  echo "::error::$template holds a NUL byte"
+  exit 1
+fi
 block=$(awk -v s="$start" -v e="$end" 'index($0, s) {p=1} index($0, e) {exit} p' "$template")
 if [ -z "$block" ]; then
   echo "::error::ownership block not found in $template"
@@ -176,6 +182,7 @@ while IFS=$'\t' read -r -a call; do
     case $a in
       -R | --recursive) recursive=1 ;;
       --ref*) error "$cmd takes the owner from another file: ${call[*]:2}" ;;
+      --f*) error "$cmd changes only files of a given owner (--from), not read here: ${call[*]:2}" ;;
       -*) ;;
       *) if [ -z "$owner" ]; then owner=$a; fi ;;
     esac
