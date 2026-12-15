@@ -7,7 +7,8 @@
 # folders on the way down to them. Runs that part of the postinst on a small
 # folder tree and checks that these paths are never handed to ds, not even for
 # a moment, that ds gets the rest, that no link in the tree is followed, and
-# that the hand-over also works when PATH holds an empty entry.
+# that the hand-over also works when PATH holds an empty entry. The code of
+# that part must be the reviewed code pinned below.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -24,21 +25,31 @@ if [ -z "$block" ]; then
   exit 1
 fi
 
-# Every chown in the block goes through the PATH the test sets, so the wrapper
-# below sees it, and find hands entries to ds from inside their folder only.
-# The one PATH of its own the block may set is the one of the hand-over find.
+# The code of the block (comment lines and indentation aside) must be exactly
+# the reviewed code below. The cases further down only see the chown calls
+# that go through PATH, so a change to the block has to be checked by hand:
+# every chown and chgrp goes through PATH, the one PATH of its own is the one
+# of the hand-over find, and find hands entries to ds with -execdir. Then
+# update the lines here.
+code=$(printf '%s\n' "$block" | sed 's/^[[:space:]]*//' | grep -v -e '^#' -e '^$')
+expected=$(
+  cat << 'EOF'
+for f in "$DIR" "$DIR"/server "$DIR"/server/FileConverter "$DIR"/npm "$DIR"/server/tools "$DIR"/server/tools/* "$DIR"/server/FileConverter/bin "$DIR"/server/FileConverter/bin/x2t "$DIR"/server/FileConverter/bin/*.so* "$DIR"/npm/json
+do
+if [ -e "$f" ] || [ -L "$f" ]; then chown -h root:root "$f"; fi
+done
+for top in "$DIR"*
+do
+PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$top" \( -path "$DIR" -o -path "$DIR/server" -o -path "$DIR/server/FileConverter" -o -path "$DIR/npm" -o -path "$DIR/server/tools" -o -path "$DIR/server/tools/*" -o -path "$DIR/server/FileConverter/bin" -o -path "$DIR/server/FileConverter/bin/x2t" -o -path "$DIR/server/FileConverter/bin/*.so*" -o -path "$DIR/npm/json" \) -o -execdir chown -h ds:ds {} +
+done
+chmod a-w -R "$DIR"*
+EOF
+)
+if [ "$code" != "$expected" ]; then
+  error "the code of the ownership block changed; check it as described in $0 and update the expected lines there"
+  diff <(printf '%s\n' "$expected") <(printf '%s\n' "$code") || true
+fi
 own_path='PATH=/usr/sbin:/usr/bin:/sbin:/bin find '
-code=$(printf '%s\n' "$block" | grep -v '^[[:space:]]*#' | sed 's/[[:space:]]#.*$//')
-code=${code//"$own_path"/find }
-if printf '%s\n' "$code" | grep -Eq '(^|[[:space:];&|(])[^[:space:];&|()=]*/chown([[:space:];&|)]|$)'; then
-  error "the ownership block runs chown by a path"
-fi
-if printf '%s\n' "$code" | grep -Eq '(^|[^[:alnum:]_])PATH\+?=|(^|[[:space:];&|(])(env|command[[:space:]]+-p)([[:space:]]|$)'; then
-  error "the ownership block runs a command with a PATH other than the one of the hand-over find"
-fi
-case $code in
-  *"-exec "*) error "the ownership block hands entries to ds with find -exec, not -execdir" ;;
-esac
 
 if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
   echo "skip: the ownership cases need root and a ds account"
@@ -76,19 +87,38 @@ ln -s "$root/victim" "$DIR/web-apps/apps/link.js"
 ln -s "$root/victim-ds" "$DIR/server/tools/link"
 chown -h ds:ds "$DIR/web-apps/apps/link.js"
 
-# Every chown call is logged with the folder it runs in.
+# Every chown and chgrp call is logged with the folder it runs in.
 wrap="$root/bin"
 mkdir "$wrap"
-real_chown=$(command -v chown)
-cat > "$wrap/chown" <<EOF
+for cmd in chown chgrp; do
+  real=$(command -v "$cmd")
+  cat > "$wrap/$cmd" << EOF
 #!/usr/bin/env bash
-printf '%s' "\$PWD" >> "$root/calls"
+printf '%s\t%s' "\$PWD" "$cmd" >> "$root/calls"
 printf '\t%s' "\$@" >> "$root/calls"
 printf '\n' >> "$root/calls"
-exec "$real_chown" "\$@"
+exec "$real" "\$@"
 EOF
-chmod 755 "$wrap/chown"
+  chmod 755 "$wrap/$cmd"
+done
 : > "$root/calls"
+
+# True when an owner (chown) or :group (chgrp) leaves the path with root:
+# root, 0 or +0 for the user and the group, the group may be left out.
+stays_root() {
+  local user group part
+  case $1 in
+    *:*) user=${1%%:*} group=${1#*:} ;;
+    *.*) user=${1%%.*} group=${1#*.} ;;
+    *) user=$1 group="" ;;
+  esac
+  for part in "$user" "$group"; do
+    case ${part#+} in
+      "" | root | 0) ;;
+      *) return 1 ;;
+    esac
+  done
+}
 
 kept=("$DIR" "$DIR/server" "$DIR/server/FileConverter" "$DIR/server/FileConverter/bin"
   "$DIR/server/FileConverter/bin/x2t" "$DIR/server/FileConverter/bin/libgraphics.so"
@@ -126,7 +156,8 @@ ds_calls=0
 handed=()
 while IFS=$'\t' read -r -a call; do
   pwd=${call[0]}
-  args=("${call[@]:1}")
+  cmd=${call[1]}
+  args=("${call[@]:2}")
   owner="" recursive=0
   for a in "${args[@]}"; do
     case $a in
@@ -135,11 +166,14 @@ while IFS=$'\t' read -r -a call; do
       *) if [ -z "$owner" ]; then owner=$a; fi ;;
     esac
   done
-  # Any owner other than root (ds, ds:, ds:root, a number, a group) counts as
-  # giving the path away.
-  case $owner in
-    root | root: | root:root | root:0 | 0 | 0: | 0:0 | 0:root) continue ;;
-  esac
+  # Any owner or group other than root (ds, ds:, ds:root, :ds, a number)
+  # counts as giving the path away.
+  if [ "$cmd" = chgrp ]; then
+    owner=":$owner"
+  fi
+  if stays_root "$owner"; then
+    continue
+  fi
   ds_calls=$((ds_calls + 1))
   seen=0
   for a in "${args[@]}"; do
@@ -186,16 +220,16 @@ done
 
 # 2. What root runs stays root's, ds gets the rest.
 for k in "${kept[@]}"; do
-  [ "$(stat -c %U "$k")" = root ] || error "not root's after the postinst: $k"
+  [ "$(stat -c %U:%G "$k")" = root:root ] || error "not root's after the postinst: $k"
 done
 for g in "${given[@]}"; do
-  [ "$(stat -c %U "$g")" = ds ] || error "not given to ds by the postinst: $g"
+  [ "$(stat -c %U:%G "$g")" = ds:ds ] || error "not given to ds by the postinst: $g"
 done
 
 # 3. Links are not followed.
-[ "$(stat -c %U "$root/victim")" = root ] || error "the postinst followed a link in a folder of ds"
-[ "$(stat -c %U "$root/victim-ds")" = ds ] || error "the postinst followed a link in the tools folder"
-[ "$(stat -c %U "$root/elsewhere/json")" = ds ] || error "the postinst followed a link in the example folder"
+[ "$(stat -c %U:%G "$root/victim")" = root:root ] || error "the postinst followed a link in a folder of ds"
+[ "$(stat -c %U:%G "$root/victim-ds")" = ds:ds ] || error "the postinst followed a link in the tools folder"
+[ "$(stat -c %U:%G "$root/elsewhere/json")" = ds:ds ] || error "the postinst followed a link in the example folder"
 
 if [ "$fail" = 0 ]; then
   echo "deb postinst ownership: all cases passed"
