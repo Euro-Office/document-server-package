@@ -372,15 +372,18 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 		# never handed to ds, not even for the time it takes to go through the
 		# rest of the tree.  Of server/, FileConverter/, bin/ and npm/ only the
 		# entries named here stay root's, the rest in them goes to ds as before.
-		# chown -h and find -execdir do not follow links that ds may have put
-		# into its part of the tree.
-		for f in "$DIR" "$DIR"*/server "$DIR"*/server/FileConverter "$DIR"*/npm "$DIR"*/server/tools "$DIR"*/server/tools/* "$DIR"*/server/FileConverter/bin "$DIR"*/server/FileConverter/bin/x2t "$DIR"*/server/FileConverter/bin/*.so* "$DIR"*/npm/json
+		# These entries are looked up in "$DIR" only: the example folder next to
+		# it has none of them, and it is ds's, so a path through it could lead
+		# anywhere. chown -h and find -execdir do not follow links that ds may
+		# have put into its part of the tree. find -execdir refuses to run when
+		# PATH holds an empty or relative entry, so it gets a PATH of its own.
+		for f in "$DIR" "$DIR"/server "$DIR"/server/FileConverter "$DIR"/npm "$DIR"/server/tools "$DIR"/server/tools/* "$DIR"/server/FileConverter/bin "$DIR"/server/FileConverter/bin/x2t "$DIR"/server/FileConverter/bin/*.so* "$DIR"/npm/json
 		do
 			if [ -e "$f" ] || [ -L "$f" ]; then chown -h root:root "$f"; fi
 		done
 		for top in "$DIR"*
 		do
-			find "$top" \( -path "$DIR" -o -path "$top/server" -o -path "$top/server/FileConverter" -o -path "$top/npm" -o -path "$top/server/tools" -o -path "$top/server/tools/*" -o -path "$top/server/FileConverter/bin" -o -path "$top/server/FileConverter/bin/x2t" -o -path "$top/server/FileConverter/bin/*.so*" -o -path "$top/npm/json" \) -o -execdir chown -h ds:ds {} +
+			PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$top" \( -path "$DIR" -o -path "$DIR/server" -o -path "$DIR/server/FileConverter" -o -path "$DIR/npm" -o -path "$DIR/server/tools" -o -path "$DIR/server/tools/*" -o -path "$DIR/server/FileConverter/bin" -o -path "$DIR/server/FileConverter/bin/x2t" -o -path "$DIR/server/FileConverter/bin/*.so*" -o -path "$DIR/npm/json" \) -o -execdir chown -h ds:ds {} +
 		done
 		# set up read-only access to prevent modification ds's home directory
 		chmod a-w -R "$DIR"*
