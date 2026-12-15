@@ -86,8 +86,8 @@ if [ "$ONLYOFFICE_DATA_CONTAINER" != "true" ]; then
     systemctl restart ds-docservice
     systemctl restart ds-converter
   elif pgrep -x ""supervisord"" >/dev/null; then
-    supervisorctl restart ds:docservice
-    supervisorctl restart ds:converter
+    supervisorctl restart docservice
+    supervisorctl restart converter
   fi
   documentserver-flush-cache.sh
 fi
