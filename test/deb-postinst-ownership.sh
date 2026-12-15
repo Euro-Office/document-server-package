@@ -97,6 +97,10 @@ given=("$DIR/server/DocService" "$DIR/server/DocService/docservice" "$DIR/server
 # 1. No chown call gives ds a kept path, or a folder above one with -R, and
 # every call that gives ds something works from inside the folder (./name, as
 # find -execdir passes it), so a folder swapped on the way cannot redirect it.
+# A chown that does not go through PATH is not logged, so every path that ds
+# gets must show up in a logged call.
+ds_calls=0
+handed=()
 while IFS=$'\t' read -r -a call; do
   pwd=${call[0]}
   args=("${call[@]:1}")
@@ -109,6 +113,7 @@ while IFS=$'\t' read -r -a call; do
     esac
   done
   [ "$owner" = ds:ds ] || continue
+  ds_calls=$((ds_calls + 1))
   seen=0
   for a in "${args[@]}"; do
     case $a in
@@ -128,6 +133,7 @@ while IFS=$'\t' read -r -a call; do
       *) p="$pwd/${a#./}" ;;
     esac
     p=${p%/}
+    handed+=("$p")
     for k in "${kept[@]}"; do
       if [ "$p" = "$k" ]; then
         error "handed to ds: $k"
@@ -137,6 +143,19 @@ while IFS=$'\t' read -r -a call; do
     done
   done
 done < "$root/calls"
+if [ "$ds_calls" = 0 ]; then
+  error "no chown call that gives ds something was logged"
+fi
+for g in "${given[@]}"; do
+  found=0
+  for h in "${handed[@]}"; do
+    if [ "$h" = "$g" ]; then
+      found=1
+      break
+    fi
+  done
+  [ "$found" = 1 ] || error "given to ds without a logged chown call: $g"
+done
 
 # 2. What root runs stays root's, ds gets the rest.
 for k in "${kept[@]}"; do
