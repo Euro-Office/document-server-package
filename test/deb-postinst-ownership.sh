@@ -6,7 +6,8 @@
 # root owned scripts in /usr/bin run (tools, x2t and its libraries) and the
 # folders on the way down to them. Runs that part of the postinst on a small
 # folder tree and checks that these paths are never handed to ds, not even for
-# a moment, that ds gets the rest, and that no link in the tree is followed.
+# a moment, that ds gets the rest, that no link in the tree is followed, and
+# that the hand-over also works when PATH holds an empty entry.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -47,6 +48,14 @@ echo test > "$DIR-example/files/example.docx"
 touch "$root/victim" "$root/victim-ds"
 chown ds:ds "$root/victim-ds"
 chown -R ds:ds "$DIR/web-apps"
+# The example folder is ds's from an earlier version; ds put a link named npm
+# into it that leads to a folder with a file of its own named json.
+mkdir "$root/elsewhere"
+touch "$root/elsewhere/json"
+chown ds:ds "$root/elsewhere/json"
+chown -R ds:ds "$DIR-example"
+ln -s "$root/elsewhere" "$DIR-example/npm"
+chown -h ds:ds "$DIR-example/npm"
 ln -s "$root/victim" "$DIR/web-apps/apps/link.js"
 ln -s "$root/victim-ds" "$DIR/server/tools/link"
 chown -h ds:ds "$DIR/web-apps/apps/link.js"
@@ -65,7 +74,15 @@ EOF
 chmod 755 "$wrap/chown"
 : > "$root/calls"
 
-if ! PATH="$wrap:$PATH" DIR="$DIR" bash -c "set -e; $block"; then
+# The hand-over runs find with a PATH of its own; the wrapper goes in front of
+# it. The block itself runs with an empty entry in PATH, which find -execdir
+# refuses when it gets that PATH.
+own_path='PATH=/usr/sbin:/usr/bin:/sbin:/bin find '
+case $block in
+  *"$own_path"*) block=${block//"$own_path"/"PATH=$wrap:/usr/sbin:/usr/bin:/sbin:/bin find "} ;;
+  *) error "the hand-over find does not run with a PATH of its own" ;;
+esac
+if ! PATH="$wrap:$PATH:" DIR="$DIR" bash -c "set -e; $block"; then
   error "the ownership block of $template stopped with an error"
 fi
 
@@ -77,7 +94,9 @@ given=("$DIR/server/DocService" "$DIR/server/DocService/docservice" "$DIR/server
   "$DIR/npm/package.json" "$DIR/web-apps" "$DIR/web-apps/apps/api.js" "$DIR/sdkjs-plugins" "$DIR-example"
   "$DIR-example/files/example.docx")
 
-# 1. No chown call gives ds a kept path, or a folder above one with -R.
+# 1. No chown call gives ds a kept path, or a folder above one with -R, and
+# every call that gives ds something works from inside the folder (./name, as
+# find -execdir passes it), so a folder swapped on the way cannot redirect it.
 while IFS=$'\t' read -r -a call; do
   pwd=${call[0]}
   args=("${call[@]:1}")
@@ -99,6 +118,11 @@ while IFS=$'\t' read -r -a call; do
       seen=1
       continue
     fi
+    case $a in
+      ./*/* | /*) error "handed to ds by a path, not from inside its folder: $a" ;;
+      ./*) ;;
+      *) error "handed to ds by a path, not from inside its folder: $a" ;;
+    esac
     case $a in
       /*) p=$a ;;
       *) p="$pwd/${a#./}" ;;
@@ -125,6 +149,7 @@ done
 # 3. Links are not followed.
 [ "$(stat -c %U "$root/victim")" = root ] || error "the postinst followed a link in a folder of ds"
 [ "$(stat -c %U "$root/victim-ds")" = ds ] || error "the postinst followed a link in the tools folder"
+[ "$(stat -c %U "$root/elsewhere/json")" = ds ] || error "the postinst followed a link in the example folder"
 
 if [ "$fail" = 0 ]; then
   echo "deb postinst ownership: all cases passed"
