@@ -12,7 +12,8 @@
 # name only: they do not see hard links and skip arguments that start with
 # a dash, which is left to the pin.
 set -eu
-cd "$(dirname "$0")/.."
+# -P: the tree is found also when the script is called through a link.
+cd -P "$(dirname "$0")/.."
 
 template=deb/template/postinst.m4
 fail=0
@@ -110,19 +111,25 @@ ln -s "$root/victim" "$DIR/web-apps/apps/link.js"
 ln -s "$root/victim-ds" "$DIR/server/tools/link"
 chown -h ds:ds "$DIR/web-apps/apps/link.js"
 
-# Every chown and chgrp call is logged with the folder it runs in.
+# Every chown and chgrp call is logged with the folder it runs in. Paths go
+# into the generated code quoted with %q, so a TMPDIR with a space works.
 wrap="$root/bin"
 mkdir "$wrap"
+calls_q=$(printf %q "$root/calls")
 for cmd in chown chgrp; do
-  real=$(command -v "$cmd")
+  real_q=$(printf %q "$(command -v "$cmd")")
   cat > "$wrap/$cmd" << EOF
 #!/usr/bin/env bash
-printf '%s\t%s' "\$(pwd -P)" "$cmd" >> "$root/calls"
-printf '\t%s' "\$@" >> "$root/calls"
-printf '\n' >> "$root/calls"
-exec "$real" "\$@"
+printf '%s\t%s' "\$(pwd -P)" "$cmd" >> $calls_q
+printf '\t%s' "\$@" >> $calls_q
+printf '\n' >> $calls_q
+exec $real_q "\$@"
 EOF
   chmod 755 "$wrap/$cmd"
+  if ! "$wrap/$cmd" --version > /dev/null 2>&1; then
+    echo "::error::the $cmd wrapper in $wrap does not run; is TMPDIR on a noexec mount?"
+    exit 1
+  fi
 done
 : > "$root/calls"
 
@@ -163,7 +170,7 @@ done < <(find "$DIR" "$DIR-example")
 # it. The block itself runs with an empty entry in PATH, which find -execdir
 # refuses when it gets that PATH.
 case $block in
-  *"$own_path"*) block=${block//"$own_path"/"PATH=$wrap:/usr/sbin:/usr/bin:/sbin:/bin find "} ;;
+  *"$own_path"*) block=${block//"$own_path"/"PATH=$(printf %q "$wrap"):/usr/sbin:/usr/bin:/sbin:/bin find "} ;;
   *) error "the hand-over find does not run with a PATH of its own" ;;
 esac
 if ! PATH="$wrap:$PATH:" DIR="$DIR" bash -c "set -e; $block"; then
