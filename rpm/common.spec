@@ -323,6 +323,15 @@ if [ "$IS_UPGRADE" = "true" ]; then
         echo -n "Updating PostgreSQL database... "
         DB_SCHEMA=${DB_SCHEMA:-$($JSON services.CoAuthoring.sql.pgPoolExtraOptions.options 2>/dev/null | sed -n 's/.*search_path=\([^, ]*\).*/\1/p')}
 
+        # The schema name goes into SQL and into json below, so only plain
+        # names are taken: letters, digits and underscores, not starting with a digit.
+        case "${DB_SCHEMA}" in
+          [0-9]*|*[!A-Za-z0-9_]*)
+            echo "FAILURE: the database schema name in search_path is not supported, use letters, digits and underscores only"
+            exit 1
+            ;;
+        esac
+
         if [ -n "${DB_SCHEMA}" ]; then
           export PGOPTIONS="-c search_path=${DB_SCHEMA}"
           $PSQL -c "CREATE SCHEMA IF NOT EXISTS ${DB_SCHEMA};" >/dev/null 2>&1
