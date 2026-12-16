@@ -1,3 +1,5 @@
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 /var/log/M4_DS_PREFIX/nginx.error.log {
         daily
         missingok
@@ -20,6 +22,7 @@
         notifempty
         nocreate
         copytruncate
+        su ds ds
 }
 
 /var/lib/M4_DS_PREFIX/App_Data/cache/files/errors/**/**/* {
