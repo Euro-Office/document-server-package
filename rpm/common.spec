@@ -312,12 +312,12 @@ if [ "$IS_UPGRADE" = "true" ]; then
       postgres)
         echo -n "Trying to establish PostgreSQL connection... "
         command -v psql >/dev/null 2>&1 || { echo "PostgreSQL client not found"; exit 1; }
-        CONNECTION_PARAMS="-h$DB_HOST -U$DB_USER -w"
         if [ -n "$DB_PWD" ]; then
           export PGPASSWORD=$DB_PWD
         fi
-        PSQL="psql -q $CONNECTION_PARAMS"
-        $PSQL -c ";" >/dev/null 2>&1 || { echo "FAILURE"; exit 1; }
+        # Each value from local.json is one argument of its own, whatever it holds.
+        PSQL=(psql -q -h"$DB_HOST" -U"$DB_USER" -w)
+        "${PSQL[@]}" -c ";" >/dev/null 2>&1 || { echo "FAILURE"; exit 1; }
         echo "OK"
 
         echo -n "Updating PostgreSQL database... "
@@ -334,28 +334,28 @@ if [ "$IS_UPGRADE" = "true" ]; then
 
         if [ -n "${DB_SCHEMA}" ]; then
           export PGOPTIONS="-c search_path=${DB_SCHEMA}"
-          $PSQL -c "CREATE SCHEMA IF NOT EXISTS ${DB_SCHEMA};" >/dev/null 2>&1
+          "${PSQL[@]}" -c "CREATE SCHEMA IF NOT EXISTS ${DB_SCHEMA};" >/dev/null 2>&1
           ${JSON} "this.services.CoAuthoring.sql.pgPoolExtraOptions ||= {}; this.services.CoAuthoring.sql.pgPoolExtraOptions.options = '${PGOPTIONS}'"
         fi
 
-        $PSQL -d "$DB_NAME" -f "$DIR/server/schema/postgresql/removetbl.sql" >/dev/null 2>&1
-        $PSQL -d "$DB_NAME" -f "$DIR/server/schema/postgresql/createdb.sql" >/dev/null 2>&1
+        "${PSQL[@]}" -d "$DB_NAME" -f "$DIR/server/schema/postgresql/removetbl.sql" >/dev/null 2>&1
+        "${PSQL[@]}" -d "$DB_NAME" -f "$DIR/server/schema/postgresql/createdb.sql" >/dev/null 2>&1
         echo "OK"
         ;;
 
       mysql)
         echo -n "Trying to database MySQL connection... "
         command -v mysql >/dev/null 2>&1 || { echo "MySQL client not found"; exit 1; }
-        MYSQL="mysql -h$DB_HOST -u$DB_USER"
+        MYSQL=(mysql -h"$DB_HOST" -u"$DB_USER")
         if [ -n "$DB_PWD" ]; then
-          MYSQL="$MYSQL -p$DB_PWD"
+          MYSQL+=(-p"$DB_PWD")
         fi
-        $MYSQL -e ";" >/dev/null 2>&1 || { echo "FAILURE"; exit 1; }
+        "${MYSQL[@]}" -e ";" >/dev/null 2>&1 || { echo "FAILURE"; exit 1; }
         echo "OK"
 
         echo -n "Updating MYSQL database... "
-        $MYSQL "$DB_NAME" < "$DIR/server/schema/mysql/removetbl.sql"
-        $MYSQL "$DB_NAME" < "$DIR/server/schema/mysql/createdb.sql"
+        "${MYSQL[@]}" "$DB_NAME" < "$DIR/server/schema/mysql/removetbl.sql"
+        "${MYSQL[@]}" "$DB_NAME" < "$DIR/server/schema/mysql/createdb.sql"
         echo "OK"
         ;;
 
