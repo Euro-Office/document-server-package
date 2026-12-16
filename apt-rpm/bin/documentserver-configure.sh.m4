@@ -1,4 +1,6 @@
 #!/bin/bash
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 
 DIR="/var/www/M4_DS_PREFIX"
 LOCAL_CONFIG="/etc/M4_DS_PREFIX/local.json"
