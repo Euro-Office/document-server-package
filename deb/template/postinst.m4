@@ -418,7 +418,14 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 		CACHE_PATH="${APP_DIR}/App_Data/cache/files/data"
 		[ -d "${CACHE_PATH}" ] && rm -rf "${CACHE_PATH}"/*
 
-		chown ds:ds -R "$LOG_DIR"
+		# The log folder belongs to root: nginx and logrotate write its files
+		# as root. The services write to their own folders in it as ds. Links
+		# and files left there by older versions are not followed.
+		chown root:root "$LOG_DIR"
+		chmod 0755 "$LOG_DIR"
+		find -H "$LOG_DIR" -mindepth 1 -maxdepth 1 -type l ! -user root -delete
+		find -H "$LOG_DIR" -mindepth 1 -maxdepth 1 ! -type d -exec chown -h root:root {} +
+		find -H "$LOG_DIR" -mindepth 1 -maxdepth 1 -type d -exec chown -R ds:ds {} +
 		chown ds:ds -R "$LOG_DIR-example"
 		chown ds:ds -R "$APP_DIR"
 		chown ds:ds -R "$APP_DIR-example"

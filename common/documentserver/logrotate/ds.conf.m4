@@ -20,6 +20,7 @@
         notifempty
         nocreate
         copytruncate
+        su ds ds
 }
 
 /var/lib/M4_DS_PREFIX/App_Data/cache/files/errors/**/**/* {
