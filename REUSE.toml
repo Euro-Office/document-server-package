@@ -6,7 +6,6 @@ version = 1
 # Files that can't hold our notice (.ps1, .hcl, .cfg, .m4, .spec, .iss, bake Dockerfiles): unchanged upstream
 [[annotations]]
 path = [
-    "apt-rpm/bin/documentserver-configure.sh.m4",
     "apt-rpm/package.spec.m4",
     "apt-rpm/requires.spec",
     "apt-rpm/vars.spec",
@@ -39,7 +38,6 @@ path = [
     "exe/example.iss",
     "exe/prerequisites.iss",
     "exe/products.iss",
-    "rpm/bin/documentserver-configure.sh.m4",
     "rpm/vars.spec",
     "variables.m4",
 ]
@@ -50,6 +48,7 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 # aggregate: REUSE keeps Ascensio's copyright next to the in-file notice
 [[annotations]]
 path = [
+    "apt-rpm/bin/documentserver-configure.sh.m4",
     "common/documentserver/bin/documentserver-generate-allfonts.sh.m4",
     "common/documentserver/bin/documentserver-letsencrypt.sh.m4",
     "common/documentserver/bin/documentserver-pluginsmanager.sh.m4",
@@ -64,6 +63,7 @@ path = [
     "deb/template/copyright.m4",
     "deb/template/postinst.m4",
     "deb/template/rules.m4",
+    "rpm/bin/documentserver-configure.sh.m4",
     "rpm/common.spec",
     "rpm/package.spec.m4",
     "rpm/requires.spec",
