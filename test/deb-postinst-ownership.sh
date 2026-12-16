@@ -14,7 +14,7 @@
 set -eu
 # -P: the tree is found also when the script is called through a linked
 # folder. CDPATH is cleared so that the relative cd stays in this tree.
-CDPATH='' cd -P -- "$(dirname "$0")/.."
+CDPATH='' cd -P -- "$(dirname -- "$0")/.."
 
 template=deb/template/postinst.m4
 fail=0
@@ -127,8 +127,8 @@ printf '\n' >> $calls_q
 exec $real_q "\$@"
 EOF
   chmod 755 "$wrap/$cmd"
-  # The probe sets root on the root-owned wrapper itself: a no-op that GNU
-  # and busybox both accept. Its log line is dropped below.
+  # The probe sets owner and group 0 on the wrapper itself, which root may
+  # always do and GNU and busybox both accept. Its log line is dropped below.
   if ! "$wrap/$cmd" -h 0 "$wrap/$cmd" > /dev/null 2>&1; then
     echo "::error::the $cmd wrapper in $wrap does not run (noexec TMPDIR?)"
     exit 1
