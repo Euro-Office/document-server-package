@@ -106,13 +106,15 @@ check_schema() {
   done
 
   # In some locales a range like a-z also holds letters such as é when
-  # globasciiranges is off, as in bash 4.
+  # globasciiranges is off, as in bash 4. CI makes the locale first.
   if locale -a 2>/dev/null | grep -qix 'de_DE.utf-\?8'; then
     STUB_OPTIONS="-c search_path=s9xé,public" run "$label" \
       "shopt -u globasciiranges 2>/dev/null || true; export LC_ALL=de_DE.UTF-8
 $code"
     [ "$status" != 0 ] || error "$label: name 's9xé' taken in de_DE.UTF-8"
     ! grep -q 's9x' "$log" || error "$label: name 's9xé' reached json or psql in de_DE.UTF-8"
+  elif [ -n "${CI:-}" ]; then
+    error "$label: locale de_DE.UTF-8 missing, the de_DE.UTF-8 case did not run"
   fi
 }
 
