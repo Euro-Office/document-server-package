@@ -336,7 +336,7 @@ if [ "$IS_UPGRADE" = "true" ]; then
         # The schema name goes into SQL and into json below, so only plain
         # names are taken: letters, digits and underscores, not starting with a digit.
         case "${DB_SCHEMA}" in
-          [0-9]*|*[!A-Za-z0-9_]*)
+          [0-9]*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*)
             echo "FAILURE: the database schema name in search_path is not supported, use letters, digits and underscores only"
             exit 1
             ;;

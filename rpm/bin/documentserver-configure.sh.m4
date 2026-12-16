@@ -394,7 +394,7 @@ input_amqp_params(){
 # plain names are taken: letters, digits and underscores, not starting with a digit.
 check_db_schema(){
 	case "${DB_SCHEMA}" in
-		[0-9]*|*[!A-Za-z0-9_]*)
+		[0-9]*|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*)
 			echo "ERROR: the database schema name in search_path is not supported, use letters, digits and underscores only" >&2
 			exit 1
 			;;
