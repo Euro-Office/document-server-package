@@ -122,7 +122,10 @@ as_ds sh -c '
 	  --use-system-user-fonts="false" || status=1
 	# allfontsgen ends with 0 also when it could not write a file, and an old
 	# AllFonts.js must not pass for a new one: the editors load this file.
-	if [ ! -s "$web" ] || [ ! "$web" -nt "$stage/.started" ]; then
+	# find compares the times to the nanosecond; the -nt of older shells
+	# (dash 0.5.8, bash 4.4) only to the second, so a run that ends within
+	# the second it started in would fail.
+	if [ ! -s "$web" ] || [ -z "$(find -L "$web" -prune -newer "$stage/.started")" ]; then
 		echo
 		echo "$web was not written" >&2
 		status=1
