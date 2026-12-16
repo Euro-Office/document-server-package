@@ -8,7 +8,9 @@
 # folder tree and checks that these paths are never handed to ds, not even for
 # a moment, that ds gets the rest, that no link in the tree is followed, and
 # that the hand-over also works when PATH holds an empty entry. The code of
-# that part must be the reviewed code pinned below.
+# that part must be the reviewed code pinned below. The path checks go by
+# name only: they do not see hard links and skip arguments that start with
+# a dash, which is left to the pin.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -77,6 +79,8 @@ fi
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
+# The calls log the folder without links, so the tree is named that way too.
+root=$(cd "$root" && pwd -P)
 chmod 755 "$root"
 DIR="$root/www/documentserver"
 
@@ -113,7 +117,7 @@ for cmd in chown chgrp; do
   real=$(command -v "$cmd")
   cat > "$wrap/$cmd" << EOF
 #!/usr/bin/env bash
-printf '%s\t%s' "\$PWD" "$cmd" >> "$root/calls"
+printf '%s\t%s' "\$(pwd -P)" "$cmd" >> "$root/calls"
 printf '\t%s' "\$@" >> "$root/calls"
 printf '\n' >> "$root/calls"
 exec "$real" "\$@"
@@ -210,7 +214,7 @@ while IFS=$'\t' read -r -a call; do
       continue
     fi
     case $a in
-      ./*/* | /*) error "handed to ds by a path, not from inside its folder: $a" ;;
+      ./*/* | /* | ./. | ./..) error "handed to ds by a path, not from inside its folder: $a" ;;
       ./*) ;;
       *) error "handed to ds by a path, not from inside its folder: $a" ;;
     esac
