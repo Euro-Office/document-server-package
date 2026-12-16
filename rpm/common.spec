@@ -308,6 +308,16 @@ if [ "$IS_UPGRADE" = "true" ]; then
     DB_TYPE=$($JSON services.CoAuthoring.sql.type)
     DB_PORT=$($JSON services.CoAuthoring.sql.dbPort)
 
+    # psql and mysql would read a database name that starts with a dash as an
+    # option, and psql one with "=" or a postgres:// prefix as connection
+    # settings. Such a name is not taken.
+    case "$DB_NAME" in
+      -*|*=*|postgres://*|postgresql://*)
+        echo "FAILURE: the database name in ${LOCAL_CONFIG} is not supported"
+        exit 1
+        ;;
+    esac
+
     case $DB_TYPE in
       postgres)
         echo -n "Trying to establish PostgreSQL connection... "
@@ -354,8 +364,8 @@ if [ "$IS_UPGRADE" = "true" ]; then
         echo "OK"
 
         echo -n "Updating MYSQL database... "
-        "${MYSQL[@]}" "$DB_NAME" < "$DIR/server/schema/mysql/removetbl.sql"
-        "${MYSQL[@]}" "$DB_NAME" < "$DIR/server/schema/mysql/createdb.sql"
+        "${MYSQL[@]}" --database="$DB_NAME" < "$DIR/server/schema/mysql/removetbl.sql"
+        "${MYSQL[@]}" --database="$DB_NAME" < "$DIR/server/schema/mysql/createdb.sql"
         echo "OK"
         ;;
 
