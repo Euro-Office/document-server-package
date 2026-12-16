@@ -85,5 +85,9 @@ jobs:
         run: |
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/deb-postinst-ownership.sh
+
+      # One case of this script runs in de_DE.UTF-8.
       - name: Values from local.json in the package scripts
-        run: bash test/config-values-from-local-json.sh
+        run: |
+          locale -a | grep -qix 'de_DE.utf-\?8' || sudo locale-gen de_DE.UTF-8
+          bash test/config-values-from-local-json.sh
