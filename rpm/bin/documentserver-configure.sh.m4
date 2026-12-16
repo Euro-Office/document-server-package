@@ -241,6 +241,7 @@ restart_services() {
 }
 
 save_db_params(){
+	check_db_schema
 	$JSON -e "if(this.services===undefined)this.services={};"
 	$JSON -e "if(this.services.CoAuthoring===undefined)this.services.CoAuthoring={};"
 	$JSON -e "if(this.services.CoAuthoring.sql===undefined)this.services.CoAuthoring.sql={};"
@@ -250,7 +251,6 @@ save_db_params(){
 	$JSON -e "this.services.CoAuthoring.sql.dbPass = '$DB_PWD'"
 	$JSON -e "this.services.CoAuthoring.sql.type = '$DB_TYPE'"
 	$JSON -e "this.services.CoAuthoring.sql.dbPort = '$DB_PORT'"
-	check_db_schema
 	if [ -n "${DB_SCHEMA}" ]; then
 		$JSON -e "if(this.services.CoAuthoring.sql.pgPoolExtraOptions===undefined)this.services.CoAuthoring.sql.pgPoolExtraOptions={};"
 		$JSON -e "this.services.CoAuthoring.sql.pgPoolExtraOptions.options = '-c search_path=${DB_SCHEMA}'"
