@@ -21,18 +21,18 @@ error() {
 
 start='# grand owner rights for home dir for ds user'
 end='# The webroot of documentserver-letsencrypt.sh'
-for marker in "$start" "$end"; do
-  if [ "$(grep -c -F -- "$marker" "$template" || true)" != 1 ]; then
-    echo "::error::the line '$marker' must be in $template exactly once"
-    exit 1
-  fi
-done
 # Some awk versions end a line at a NUL byte while bash skips the byte and
 # runs the rest, so a template with a NUL byte is not read at all.
 if [ "$(tr -cd '\000' < "$template" | wc -c)" -ne 0 ]; then
   echo "::error::$template holds a NUL byte"
   exit 1
 fi
+for marker in "$start" "$end"; do
+  if [ "$(grep -c -F -- "$marker" "$template" || true)" != 1 ]; then
+    echo "::error::the line '$marker' must be in $template exactly once"
+    exit 1
+  fi
+done
 block=$(awk -v s="$start" -v e="$end" 'index($0, s) {p=1} index($0, e) {exit} p' "$template")
 if [ -z "$block" ]; then
   echo "::error::ownership block not found in $template"
@@ -166,7 +166,8 @@ if ! PATH="$wrap:$PATH:" DIR="$DIR" bash -c "set -e; $block"; then
   error "the ownership block of $template stopped with an error"
 fi
 
-# 1. No chown call gives ds a kept path, or a folder above one with -R, and
+# 1. No chown call gives ds a kept path, a folder above one with -R, or
+# anything outside the document server folders, and
 # every call that gives ds something works from inside the folder (./name, as
 # find -execdir passes it), so a folder swapped on the way cannot redirect it.
 # A chown that does not go through PATH is not logged, so every path that ds
@@ -180,9 +181,12 @@ while IFS=$'\t' read -r -a call; do
   owner="" recursive=0
   for a in "${args[@]}"; do
     case $a in
-      -R | --recursive) recursive=1 ;;
       --ref*) error "$cmd takes the owner from another file: ${call[*]:2}" ;;
       --f*) error "$cmd changes only files of a given owner (--from), not read here: ${call[*]:2}" ;;
+      --rec*) recursive=1 ;;
+      --*) ;;
+      # No short option takes an argument, so -R may come with others (-hR).
+      -*R*) recursive=1 ;;
       -*) ;;
       *) if [ -z "$owner" ]; then owner=$a; fi ;;
     esac
@@ -215,6 +219,10 @@ while IFS=$'\t' read -r -a call; do
       *) p="$pwd/${a#./}" ;;
     esac
     p=${p%/}
+    case $p in
+      "$DIR"/* | "$DIR-example" | "$DIR-example"/*) ;;
+      *) error "handed to ds outside the document server folders: $p" ;;
+    esac
     handed+=("$p")
     for k in "${kept[@]}"; do
       if [ "$p" = "$k" ]; then
