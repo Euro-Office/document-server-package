@@ -198,7 +198,8 @@ rm -rf "%{buildroot}"
 
 %dir
 %attr(750, %{nginx_user}, %{nginx_user}) %{_localstatedir}/cache/nginx/%{_ds_prefix}
-%attr(755, ds, ds) %{_localstatedir}/log/%{_ds_prefix}
+%dir %attr(755, root, root) %{_localstatedir}/log/%{_ds_prefix}
+%attr(755, ds, ds) %{_localstatedir}/log/%{_ds_prefix}/*
 
 %attr(750, ds, ds) %{_localstatedir}/lib/%{_ds_prefix}
 
@@ -264,7 +265,14 @@ if [ "$IS_UPGRADE" = "true" ]; then
 	  sed '/server_tokens/a \ \ set $secure_link_secret verysecretstring;' -i $NGINX_CONF
   fi
 
-  chown ds:ds %{_localstatedir}/log/%{_ds_prefix}/**/*.log
+  # The log folder belongs to root: nginx and logrotate write its files as
+  # root. The services write to their own folders in it as ds. Links and
+  # files left there by older versions are not followed.
+  chown root:root %{_localstatedir}/log/%{_ds_prefix}
+  chmod 0755 %{_localstatedir}/log/%{_ds_prefix}
+  find -H %{_localstatedir}/log/%{_ds_prefix} -mindepth 1 -maxdepth 1 -type l ! -user root -delete
+  find -H %{_localstatedir}/log/%{_ds_prefix} -mindepth 1 -maxdepth 1 ! -type d -exec chown -h root:root {} +
+  find -H %{_localstatedir}/log/%{_ds_prefix} -mindepth 1 -maxdepth 1 -type d -exec chown -R ds:ds {} +
 
   %if %{defined example}
     chown -R ds:ds %{_localstatedir}/log/%{_ds_prefix}-example
