@@ -57,3 +57,12 @@ jobs:
         run: |
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/letsencrypt-webroot.sh
+
+      - name: Log folder owners, as a normal user
+        run: bash test/log-folder-owner.sh
+
+      # The owner lines of the deb and rpm scripts need root and a ds account.
+      - name: Log folder owners, as root with a ds account
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/log-folder-owner.sh
