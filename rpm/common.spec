@@ -294,9 +294,9 @@ if [ "$IS_UPGRADE" = "true" ]; then
 
   # v9.1.0 - Adding the missing secret.browser.string field
   if [ -f ${LOCAL_CONFIG} ] && [[ -n "$($JSON services.CoAuthoring.secret.inbox.string)" ]] && [[ -z "$($JSON services.CoAuthoring.secret.browser.string)" ]]; then
-    JWT_SECRET=$($JSON services.CoAuthoring.secret.inbox.string)
     ${JSON} -I -q -e "if(this.services.CoAuthoring.secret.browser===undefined)this.services.CoAuthoring.secret.browser={};"
-    ${JSON} -I -q -e "if(this.services.CoAuthoring.secret.browser.string===undefined)this.services.CoAuthoring.secret.browser.string = '${JWT_SECRET}'"
+    # json copies the value within the file, it does not become part of the code that json runs
+    ${JSON} -I -q -e "if(this.services.CoAuthoring.secret.browser.string===undefined)this.services.CoAuthoring.secret.browser.string = this.services.CoAuthoring.secret.inbox.string"
   fi
 
   if [ -f ${LOCAL_CONFIG} ] && [[ -n "$($JSON services.CoAuthoring.sql)" ]]; then
