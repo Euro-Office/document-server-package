@@ -85,3 +85,5 @@ jobs:
         run: |
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/deb-postinst-ownership.sh
+      - name: Values from local.json in the package scripts
+        run: bash test/config-values-from-local-json.sh
