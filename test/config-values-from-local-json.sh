@@ -104,6 +104,16 @@ check_schema() {
       error "$label: name '$name' reached json or psql: $(grep 's9x' "$log" | head -n 1)"
     fi
   done
+
+  # In some locales a range like a-z also holds letters such as é when
+  # globasciiranges is off, as in bash 4.
+  if locale -a 2>/dev/null | grep -qix 'de_DE.utf-\?8'; then
+    STUB_OPTIONS="-c search_path=s9xé,public" run "$label" \
+      "shopt -u globasciiranges 2>/dev/null || true; export LC_ALL=de_DE.UTF-8
+$code"
+    [ "$status" != 0 ] || error "$label: name 's9xé' taken in de_DE.UTF-8"
+    ! grep -q 's9x' "$log" || error "$label: name 's9xé' reached json or psql in de_DE.UTF-8"
+  fi
 }
 
 postinst=deb/template/postinst.m4
@@ -127,7 +137,7 @@ $(function_of "$configure" save_db_params)
 save_db_params"
 DB_SCHEMA="s9x'x" STUB_OPTIONS="" run "$configure save_db_params" "DB_SCHEMA=\"\$DB_SCHEMA\"; $code"
 [ "$status" != 0 ] || error "$configure save_db_params: name s9x'x taken"
-! grep -q 's9x' "$log" || error "$configure save_db_params: name s9x'x reached json"
+! grep -q '^json' "$log" || error "$configure save_db_params: name s9x'x refused only after writing: $(grep -m 1 '^json' "$log")"
 DB_SCHEMA="good_schema" STUB_OPTIONS="" run "$configure save_db_params" "DB_SCHEMA=\"\$DB_SCHEMA\"; $code"
 [ "$status" = 0 ] || error "$configure save_db_params: plain name refused (exit $status)"
 grep -q 'search_path=good_schema' "$log" || error "$configure save_db_params: plain name not written"
@@ -161,7 +171,7 @@ fi
 # On an rpm upgrade the database settings come from local.json and go to the
 # psql and mysql commands. Every value has to stay one argument, also when it
 # holds spaces.
-db=$(lines_of "$spec" '#load_db_params' '^    esac$')
+db=$(awk '/#load_db_params/ {p=1} p {print} p && /Incorrect DB_TYPE value/ {e=1} e && /^    esac$/ {exit}' "$spec")
 if [ -z "$db" ]; then
   error "rpm %post database: code not found"
 else
@@ -181,6 +191,11 @@ $db"
       done
       if [ "$type" = mysql ]; then
         case "$line" in *"<-pp9x -x>"*) ;; *) echo "::error::rpm %post $type: <-pp9x -x> is not one argument in: $line" ;; esac
+        case "$line" in
+          *"<-e> <;>"*) ;;
+          *"<--database=n9x -x>") ;;
+          *) echo "::error::rpm %post $type: the database name is not the value of --database in: $line" ;;
+        esac
       fi
       case "$line" in *"<-x>"*) echo "::error::rpm %post $type: a value was split into arguments: $line" ;; esac
     done > "$root/db-errors"
@@ -188,6 +203,20 @@ $db"
       cat "$root/db-errors"
       fail=1
     fi
+  done
+
+  # A database name that psql or mysql would read as an option or as
+  # connection settings is not taken.
+  for type in postgres mysql; do
+    for name in -n9x --n9x=x '--execute=\! n9x' 'n9x=x' 'host=n9x' 'dbname=n9x port=1' \
+      postgres://n9x/x postgresql://n9x/x; do
+      STUB_DB_TYPE=$type STUB_DB_HOST=localhost STUB_DB_USER=ds STUB_DB_PWD=pw STUB_DB_NAME=$name \
+        STUB_OPTIONS="" run "rpm %post $type" \
+        "JSON='json -f $root/local.json'; mkdir -p $root/www/server/schema/mysql; touch $root/www/server/schema/mysql/{removetbl,createdb}.sql
+$db"
+      [ "$status" != 0 ] || error "rpm %post $type: database name '$name' taken"
+      ! grep -q "^\(psql\|mysql\) " "$log" || error "rpm %post $type: database name '$name' reached $(grep -m 1 -o "^\(psql\|mysql\)" "$log")"
+    done
   done
 fi
 
