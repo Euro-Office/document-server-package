@@ -4,9 +4,10 @@
 #
 # The package scripts run as root and read values from local.json: the name of
 # the database schema, and on an rpm upgrade the inbox JWT secret that becomes
-# the browser one. Checks that a schema name is taken only when it is a plain
-# name, and that the secret is copied by json itself. Takes the code from the
-# scripts as they are and runs it with stand-ins for json, psql and service
+# the browser one and the database settings. Checks that a schema name is taken
+# only when it is a plain name, that the secret is copied by json itself, and
+# that each database setting stays one argument of psql and mysql. Takes the code from the
+# scripts as they are and runs it with stand-ins for json, psql, mysql and service
 # that write down how they were called.
 #
 # With JSON_TOOL=<path to the json tool of the package> the secret copy also
@@ -34,10 +35,15 @@ case "${!#}" in
   *pgPoolExtraOptions.options) printf '%s\n' "$STUB_OPTIONS" ;;
   *secret.inbox.string) printf '%s\n' "$STUB_INBOX" ;;
   *secret.browser.string) printf '%s\n' "$STUB_BROWSER" ;;
+  *sql.type) printf '%s\n' "$STUB_DB_TYPE" ;;
+  *sql.dbHost) printf '%s\n' "$STUB_DB_HOST" ;;
+  *sql.dbUser) printf '%s\n' "$STUB_DB_USER" ;;
+  *sql.dbPass) printf '%s\n' "$STUB_DB_PWD" ;;
+  *sql.dbName) printf '%s\n' "$STUB_DB_NAME" ;;
 esac
 exit 0
 EOF
-for tool in psql service; do
+for tool in psql mysql service; do
   printf '#!/usr/bin/env bash\nprintf %s >> "$CALLS"; printf %s "$@" >> "$CALLS"; echo >> "$CALLS"\n' \
     "'$tool'" "' <%s>'" > "$root/bin/$tool"
 done
@@ -105,7 +111,7 @@ check_schema "deb postinst" "$(function_of "$postinst" install_postges)
 install_postges"
 
 spec=rpm/common.spec
-check_schema "rpm %post" "JSON='json -f $root/local.json'
+check_schema "rpm %post" "JSON='json -f $root/local.json'; PSQL=(psql -q)
 $(lines_of "$spec" '^ *DB_SCHEMA=.*pgPoolExtraOptions' '^        fi$')"
 
 for configure in rpm/bin/documentserver-configure.sh.m4 apt-rpm/bin/documentserver-configure.sh.m4; do
@@ -152,7 +158,40 @@ $copy"
   fi
 fi
 
+# On an rpm upgrade the database settings come from local.json and go to the
+# psql and mysql commands. Every value has to stay one argument, also when it
+# holds spaces.
+db=$(lines_of "$spec" '#load_db_params' '^    esac$')
+if [ -z "$db" ]; then
+  error "rpm %post database: code not found"
+else
+  for type in postgres mysql; do
+    STUB_DB_TYPE=$type STUB_DB_HOST="h9x -x" STUB_DB_USER="u9x -x" STUB_DB_PWD="p9x -x" STUB_DB_NAME="n9x -x" \
+      STUB_OPTIONS="-c search_path=good_schema" run "rpm %post $type" \
+      "JSON='json -f $root/local.json'; mkdir -p $root/www/server/schema/mysql; touch $root/www/server/schema/mysql/{removetbl,createdb}.sql
+$db"
+    [ "$status" = 0 ] || error "rpm %post $type: exit $status"
+    client=psql; calls=4
+    [ "$type" = postgres ] || { client=mysql; calls=3; }
+    [ "$(grep -c "^$client " "$log")" = "$calls" ] || error "rpm %post $type: $calls $client calls expected, got $(grep -c "^$client " "$log")"
+    grep "^$client " "$log" | while IFS= read -r line; do
+      for arg in "<-hh9x -x>" "<-Uu9x -x>"; do
+        [ "$type" = postgres ] || arg=${arg/<-U/<-u}
+        case "$line" in *"$arg"*) ;; *) echo "::error::rpm %post $type: $arg is not one argument in: $line" ;; esac
+      done
+      if [ "$type" = mysql ]; then
+        case "$line" in *"<-pp9x -x>"*) ;; *) echo "::error::rpm %post $type: <-pp9x -x> is not one argument in: $line" ;; esac
+      fi
+      case "$line" in *"<-x>"*) echo "::error::rpm %post $type: a value was split into arguments: $line" ;; esac
+    done > "$root/db-errors"
+    if [ -s "$root/db-errors" ]; then
+      cat "$root/db-errors"
+      fail=1
+    fi
+  done
+fi
+
 if [ "$fail" = 0 ]; then
-  echo "ok: schema names and the secret copy"
+  echo "ok: schema names, the secret copy and the database settings"
 fi
 exit "$fail"
