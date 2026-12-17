@@ -4,8 +4,8 @@
 #
 # The rpm package installs the nginx configuration that root loads, and its
 # %post runs as root over folders that ds writes to. Checks that the package
-# gives the nginx configuration to root and that an upgrade hands back what
-# older packages gave to ds.
+# gives the nginx configuration and the database schema files to root and that
+# an upgrade hands back what older packages gave to ds.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -29,6 +29,14 @@ while IFS= read -r line; do
   esac
 done <<< "$nginx_files"
 
+# 2. The database schema files that root feeds to psql and mysql are root
+# owned together with their folders: one %attr line for the folder, not %dir,
+# so that it covers everything in it.
+if ! awk '/^%files/{p=1; next} /^%pre/{p=0} p' "$spec" |
+  grep -q -E '^%attr\([^,]+, root, root\) %\{_localstatedir\}/www/%\{_ds_prefix\}/server/schema$'; then
+  error "the database schema folder is not root owned with all in it in %files of $spec"
+fi
+
 if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
   echo "skip: the %post cases need root and a ds account"
   exit "$fail"
@@ -39,7 +47,7 @@ trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 etc="$root/etc"
 
-# 2. On an upgrade, %post gives the nginx configuration back to root.
+# 3. On an upgrade, %post gives the nginx configuration back to root.
 post_nginx=$(grep -E '^\s*find %\{_sysconfdir\}/%\{_ds_prefix\}\*/nginx ' "$spec" || true)
 if [ -z "$post_nginx" ]; then
   error "%post of $spec does not give the nginx configuration back to root"

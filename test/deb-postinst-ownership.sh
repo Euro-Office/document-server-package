@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # The deb postinst hands the document server folder to ds, except for what the
-# root owned scripts in /usr/bin run (tools, x2t and its libraries) and the
-# folders on the way down to them. Runs that part of the postinst on a small
+# root owned scripts in /usr/bin run (tools, x2t and its libraries), the
+# database schema files that the postinst runs as root, and the folders on the
+# way down to them. Runs that part of the postinst on a small
 # folder tree and checks that these paths are never handed to ds, not even for
 # a moment, that ds gets the rest, that no link in the tree is followed, and
 # that the hand-over also works when PATH holds an empty entry. The code of
@@ -57,13 +58,13 @@ fi
 code=$(printf '%s\n' "$block" | LC_ALL=C sed $'s/^[ \t]*//' | grep -v -e '^#' -e '^$' || true)
 expected=$(
   cat << 'EOF'
-for f in "$DIR" "$DIR"/server "$DIR"/server/FileConverter "$DIR"/npm "$DIR"/server/tools "$DIR"/server/tools/* "$DIR"/server/FileConverter/bin "$DIR"/server/FileConverter/bin/x2t "$DIR"/server/FileConverter/bin/*.so* "$DIR"/npm/json
+for f in "$DIR" "$DIR"/server "$DIR"/server/FileConverter "$DIR"/npm "$DIR"/server/tools "$DIR"/server/tools/* "$DIR"/server/FileConverter/bin "$DIR"/server/FileConverter/bin/x2t "$DIR"/server/FileConverter/bin/*.so* "$DIR"/npm/json "$DIR"/server/schema
 do
 if [ -e "$f" ] || [ -L "$f" ]; then chown -h root:root "$f"; fi
 done
 for top in "$DIR"*
 do
-PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$top" \( -path "$DIR" -o -path "$DIR/server" -o -path "$DIR/server/FileConverter" -o -path "$DIR/npm" -o -path "$DIR/server/tools" -o -path "$DIR/server/tools/*" -o -path "$DIR/server/FileConverter/bin" -o -path "$DIR/server/FileConverter/bin/x2t" -o -path "$DIR/server/FileConverter/bin/*.so*" -o -path "$DIR/npm/json" \) -o -execdir chown -h ds:ds {} +
+PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$top" \( -path "$DIR/server/schema/*" -execdir chown -h root:root {} + \) -o \( -path "$DIR" -o -path "$DIR/server" -o -path "$DIR/server/FileConverter" -o -path "$DIR/npm" -o -path "$DIR/server/tools" -o -path "$DIR/server/tools/*" -o -path "$DIR/server/FileConverter/bin" -o -path "$DIR/server/FileConverter/bin/x2t" -o -path "$DIR/server/FileConverter/bin/*.so*" -o -path "$DIR/npm/json" -o -path "$DIR/server/schema" \) -o -execdir chown -h ds:ds {} +
 done
 chmod a-w -R "$DIR"*
 EOF
@@ -89,11 +90,12 @@ DIR="$root/www/documentserver"
 # The tree as dpkg leaves it, all root's, with the parts that ds got from an
 # earlier version (a ds owned folder with a link in it).
 mkdir -p "$DIR/server/tools" "$DIR/server/FileConverter/bin" "$DIR/server/DocService" "$DIR/npm" \
-  "$DIR/web-apps/apps" "$DIR/sdkjs-plugins" "$DIR-example/files"
+  "$DIR/server/schema/postgresql/upgrade" "$DIR/server/schema/mysql" "$DIR/web-apps/apps" "$DIR/sdkjs-plugins" "$DIR-example/files"
 for f in server/tools/pluginsmanager server/tools/allfontsgen server/FileConverter/bin/x2t \
   server/FileConverter/bin/libgraphics.so server/FileConverter/bin/libkernel.so.1 \
   server/FileConverter/bin/DoctRenderer.config server/DocService/docservice npm/json npm/package.json \
-  web-apps/apps/api.js; do
+  server/schema/postgresql/createdb.sql server/schema/postgresql/upgrade/upgradev630.sql \
+  server/schema/mysql/createdb.sql web-apps/apps/api.js; do
   echo test > "$DIR/$f"
 done
 echo test > "$DIR-example/files/example.docx"
@@ -110,6 +112,10 @@ ln -s "$root/elsewhere" "$DIR-example/npm"
 chown -h ds:ds "$DIR-example/npm"
 ln -s "$root/victim" "$DIR/web-apps/apps/link.js"
 ln -s "$root/victim-ds" "$DIR/server/tools/link"
+# An earlier version gave the schema folder to ds; ds put a link into it.
+chown -R ds:ds "$DIR/server/schema"
+ln -s "$root/victim-ds" "$DIR/server/schema/postgresql/link.sql"
+chown -h ds:ds "$DIR/server/schema/postgresql/link.sql"
 chown -h ds:ds "$DIR/web-apps/apps/link.js"
 
 # Every chown and chgrp call is logged with the folder it runs in. Paths go
@@ -156,7 +162,11 @@ stays_root() {
 kept=("$DIR" "$DIR/server" "$DIR/server/FileConverter" "$DIR/server/FileConverter/bin"
   "$DIR/server/FileConverter/bin/x2t" "$DIR/server/FileConverter/bin/libgraphics.so"
   "$DIR/server/FileConverter/bin/libkernel.so.1" "$DIR/server/tools" "$DIR/server/tools/pluginsmanager"
-  "$DIR/server/tools/allfontsgen" "$DIR/server/tools/link" "$DIR/npm" "$DIR/npm/json")
+  "$DIR/server/tools/allfontsgen" "$DIR/server/tools/link" "$DIR/npm" "$DIR/npm/json"
+  "$DIR/server/schema" "$DIR/server/schema/postgresql" "$DIR/server/schema/postgresql/createdb.sql"
+  "$DIR/server/schema/postgresql/link.sql" "$DIR/server/schema/postgresql/upgrade"
+  "$DIR/server/schema/postgresql/upgrade/upgradev630.sql" "$DIR/server/schema/mysql"
+  "$DIR/server/schema/mysql/createdb.sql")
 # ds gets every other entry of the tree, links included. The list is taken
 # before the block runs, so an entry that the block removes counts as missing.
 given=()
@@ -271,7 +281,7 @@ done
 
 # 3. Links are not followed.
 [ "$(stat -c %U:%G "$root/victim")" = root:root ] || error "the postinst followed a link in a folder of ds"
-[ "$(stat -c %U:%G "$root/victim-ds")" = ds:ds ] || error "the postinst followed a link in the tools folder"
+[ "$(stat -c %U:%G "$root/victim-ds")" = ds:ds ] || error "the postinst followed a link in the tools or schema folder"
 [ "$(stat -c %U:%G "$root/elsewhere/json")" = ds:ds ] || error "the postinst followed a link in the example folder"
 
 if [ "$fail" = 0 ]; then

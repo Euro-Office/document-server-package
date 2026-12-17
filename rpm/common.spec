@@ -191,6 +191,10 @@ rm -rf "%{buildroot}"
 %dir %attr(755, root, root) %{_localstatedir}/www/%{_ds_prefix}/server/FileConverter/bin
 %attr(755, root, root) %{_localstatedir}/www/%{_ds_prefix}/server/tools/*
 %attr(755, root, root) %{_localstatedir}/www/%{_ds_prefix}/server/FileConverter/bin/x2t
+# The scriptlets and documentserver-configure.sh feed the database schema
+# files to psql and mysql as root, so these files and their folders are root
+# owned as well, with the modes of the default attributes above.
+%attr(-, root, root) %{_localstatedir}/www/%{_ds_prefix}/server/schema
 %attr(-, root, root) %{_sysconfdir}/logrotate.d/*
 %attr(-, root, root) %{_sysconfdir}/nginx/%{nginx_conf_d}/*
 %attr(-, root, root) %{_sysconfdir}/nginx/includes/*
