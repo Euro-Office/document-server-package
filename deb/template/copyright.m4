@@ -30,6 +30,11 @@ License: other
  Where present, the licence files are installed next to them in
  core-fonts/ and dictionaries/.
 
+Files: */welcome/fonts/*
+Copyright: 2020 The Open Sans Project Authors
+License: OFL-1.1
+ The full licence is included in welcome/fonts/OFL.txt.
+
 Files: */favicon_eo.svg */footer_help_eo.svg */mobile-logo_eo.svg
 Copyright: Google LLC
 License: Apache-2.0

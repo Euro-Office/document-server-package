@@ -485,7 +485,7 @@ documentserver-example:
 	sed "s|{{COMPANY_NAME}}|$(COMPANY_NAME)|g"  -i $(DOCUMENTSERVER_EXAMPLE)/welcome/*.html
 	sed "s|{{COMPANY_NAME_LOW}}|$(COMPANY_NAME_LOW)|g" -i $(DOCUMENTSERVER_EXAMPLE)/welcome/*.html
 
-	/usr/bin/find $(DOCUMENTSERVER_EXAMPLE)/welcome -depth -type f -exec sed -i "s_{{year}}_$(shell date +"%Y")_g" {} \;
+	sed -i "s_{{year}}_$(shell date +"%Y")_g" $(DOCUMENTSERVER_EXAMPLE)/welcome/*.html $(DOCUMENTSERVER_EXAMPLE)/welcome/css/*.css
 	sed -i "s|{{EXAMPLE_DISABLED_COMMANDS}}|$(EXAMPLE_DISABLED_COMMANDS)|g" $(DOCUMENTSERVER_EXAMPLE)/welcome/example-disabled.html
 
 #ifeq ($(PRODUCT_NAME_LOW),$(filter $(PRODUCT_NAME_LOW),documentserver-de documentserver-ee))
