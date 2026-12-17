@@ -36,6 +36,9 @@ jobs:
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/flush-cache-arguments.sh
 
+      - name: Secure link script keeps nginx and local.json in step
+        run: bash test/securelink-update.sh
+
       - name: Font script, as a normal user
         run: bash test/generate-allfonts-as-ds.sh
 
