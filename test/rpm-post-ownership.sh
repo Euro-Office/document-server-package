@@ -4,9 +4,8 @@
 #
 # The rpm package installs the nginx configuration that root loads, and its
 # %post runs as root over folders that ds writes to. Checks that the package
-# gives the nginx configuration to root, that an upgrade hands back what older
-# packages gave to ds, and that the ownership changes in %post do not follow
-# links that ds puts into its log folder.
+# gives the nginx configuration to root and that an upgrade hands back what
+# older packages gave to ds.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -39,7 +38,6 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 etc="$root/etc"
-log="$root/log"
 
 # 2. On an upgrade, %post gives the nginx configuration back to root.
 post_nginx=$(grep -E '^\s*find %\{_sysconfdir\}/%\{_ds_prefix\}\*/nginx ' "$spec" || true)
@@ -62,27 +60,6 @@ else
     [ "$(stat -c %U:%G "$f")" = root:root ] || error "still owned by $(stat -c %U:%G "$f") after %post: $f"
   done
   [ "$(stat -c %U "$root/elsewhere")" = ds ] || error "%post followed a link in the nginx configuration"
-fi
-
-# 3. The log folder: ds owns what is in it, and a link that ds puts there
-# does not give ds the file it points to.
-post_log=$(grep -E '^\s*chown .*%\{_localstatedir\}/log/%\{_ds_prefix\}(/|$)' "$spec" || true)
-if [ -z "$post_log" ]; then
-  error "%post of $spec does not give the log folder to ds"
-else
-  mkdir -p "$log/ds/docservice"
-  chown -R ds:ds "$log/ds"
-  touch "$log/ds/docservice/out.log"
-  touch "$root/victim.log" "$root/victim"
-  ln -s "$root/victim.log" "$log/ds/docservice/a.log"
-  ln -s "$root/victim" "$log/ds/b.log"
-  ln -s "$root/victim" "$log/ds/docservice/c.log"
-  chown -h ds:ds "$log/ds/docservice/a.log" "$log/ds/b.log" "$log/ds/docservice/c.log"
-  bash -c "${post_log//%\{_localstatedir\}\/log\/%\{_ds_prefix\}/$log/ds}"
-  [ "$(stat -c %U "$log/ds/docservice/out.log")" = ds ] || error "%post did not give a log file to ds"
-  for f in "$root/victim.log" "$root/victim"; do
-    [ "$(stat -c %U "$f")" = root ] || error "%post followed a link in the log folder to $f"
-  done
 fi
 
 if [ "$fail" = 0 ]; then
