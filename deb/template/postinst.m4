@@ -473,8 +473,21 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 		do
 			PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$top" \( -path "$DIR/server/schema/*" -execdir chown -h root:root {} + \) -o \( -path "$DIR" -o -path "$DIR/server" -o -path "$DIR/server/FileConverter" -o -path "$DIR/npm" -o -path "$DIR/server/tools" -o -path "$DIR/server/tools/*" -o -path "$DIR/server/FileConverter/bin" -o -path "$DIR/server/FileConverter/bin/x2t" -o -path "$DIR/server/FileConverter/bin/*.so*" -o -path "$DIR/npm/json" -o -path "$DIR/server/schema" \) -o -execdir chown -h ds:ds {} +
 		done
-		# set up read-only access to prevent modification ds's home directory
-		chmod a-w -R "$DIR"*
+		# ds's part of the tree is made read-only, by ds itself: chmod -R run
+		# by root over folders of ds follows a link that ds puts in place of
+		# a folder while chmod goes through it, and so changes the mode of
+		# any file. ds changes only what is its own; the entries kept root's
+		# above keep the modes they came with. It runs in a session of its
+		# own, with its input from /dev/null, its output passed on through a
+		# pipe and none of the package script's other open files. What ds
+		# cannot change stays as it is and does not stop the installation.
+		if command -v runuser > /dev/null 2>&1; then
+			AS_DS="runuser -u ds --"
+		else
+			AS_DS="setpriv --reuid ds --regid ds --init-groups --"
+		fi
+		setsid -w $AS_DS find "$DIR"* -user ds ! -type l -exec chmod a-w {} + \
+			< /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 2>&1 | cat
 		# The webroot of documentserver-letsencrypt.sh belongs to root as well:
 		# certbot runs as root, writes there and gives the folders it makes to
 		# the owner of the webroot. The chown above handed it to ds, so it is
