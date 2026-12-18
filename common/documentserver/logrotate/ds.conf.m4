@@ -23,12 +23,11 @@
         su ds ds
 }
 
-# The errors folder belongs to ds. logrotate removes the old files in it
-# as ds, and the old folders are removed by a find that runs as ds, so a link
-# in that folder leads nowhere ds could not delete anyway. logrotate runs the
-# prerotate script as root even with su set, so the script switches to ds on
-# its own: in a session of its own, with its input from /dev/null and its
-# output passed on through a pipe.
+# The errors folder belongs to ds, so ds removes the old files and folders
+# in it. logrotate runs the prerotate script as root even with su set, so the
+# script switches to ds on its own: in a session of its own, with its input
+# from /dev/null, its output passed on through a pipe and none of
+# logrotate's other open files.
 /var/lib/M4_DS_PREFIX/App_Data/cache/files/errors/**/**/* {
         su ds ds
         daily
@@ -48,6 +47,7 @@
                 as_ds="setpriv --reuid ds --regid ds --init-groups --"
             fi
             setsid -w $as_ds find /var/lib/M4_DS_PREFIX/App_Data/cache/files/errors/ \
-                -mindepth 2 -type d -mtime +30 -print -exec rm -rf {} + < /dev/null 2>&1 | cat
+                -mindepth 2 -type d -mtime +30 -print -exec rm -rf {} + \
+                < /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 2>&1 | cat
         endscript
 }

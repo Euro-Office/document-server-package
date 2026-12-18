@@ -436,10 +436,10 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 		fi
 
 		#Deleting the cache left before updating the document server (Bug #60628)
-		# The cache belongs to ds, so ds empties it: a link in it then leads
-		# nowhere ds could not delete anyway. ds runs in a session of its own, with
-		# its input from /dev/null and its output passed on through a pipe. What ds
-		# cannot delete stays and does not stop the installation.
+		# The cache belongs to ds, so ds empties it, in a session of its own,
+		# with its input from /dev/null, its output passed on through a pipe and
+		# none of the package script's other open files. What ds cannot delete
+		# stays and does not stop the installation.
 		CACHE_PATH="${APP_DIR}/App_Data/cache/files/data"
 		if [ -d "${CACHE_PATH}" ]; then
 			if command -v runuser > /dev/null 2>&1; then
@@ -447,7 +447,8 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 			else
 				AS_DS="setpriv --reuid ds --regid ds --init-groups --"
 			fi
-			setsid -w $AS_DS sh -c 'rm -rf -- "$1"/*' sh "${CACHE_PATH}" < /dev/null 2>&1 | cat
+			setsid -w $AS_DS sh -c 'rm -rf -- "$1"/*' sh "${CACHE_PATH}" \
+				< /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 2>&1 | cat
 		fi
 
 		# The log folder belongs to root: nginx and logrotate write its files
