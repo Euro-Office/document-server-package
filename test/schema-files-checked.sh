@@ -7,7 +7,8 @@
 # configure scripts of rpm and apt-rpm. An earlier version left these folders
 # to ds. Checks that the scripts make the folders root's and closed to others
 # before anything is read, that they stop when one of the folders is a link,
-# and that they read only plain files of root's, and that the mysql client
+# except an install folder that is a link of root's, and that they read only
+# plain files of root's, and that the mysql client
 # of the rpm %post sends no local files. Takes the code from the
 # scripts as they are and runs it with stand-ins for json, psql, mysql and
 # service that write down what they read.
@@ -100,7 +101,7 @@ code_of() {
 # the files root's as the package installs them.
 make_tree() {
   local db f
-  rm -rf "$www" "$root/elsewhere"
+  rm -rf "$www" "$root/elsewhere" "$root/linked"
   mkdir -p "$www/server/schema/postgresql" "$www/server/schema/mysql" "$root/elsewhere"
   for db in postgresql mysql; do
     for f in removetbl createdb; do
@@ -161,6 +162,28 @@ for how in deb rpm-post rpm apt-rpm; do
       [ "$(stat -c %U:%G "$d")" = root:root ] || error "$how $db, normal use: ${d#"$root"/} is not root's"
       [ -z "$(find "$d" -maxdepth 0 -perm /022)" ] || error "$how $db, normal use: ${d#"$root"/} is open to others"
     done
+
+    # The install folder a link of root's to a folder elsewhere, as an admin
+    # may set it up: the files are read, and the folders it leads to are
+    # root's and closed to others afterwards.
+    make_tree
+    mv "$www" "$root/linked"
+    ln -s "$root/linked" "$www"
+    run "$how" "$db"
+    [ "$status" = 0 ] || error "$how $db, install folder a link of root's: exit $status: $(tail -n 3 "$root/out")"
+    grep -q "^-- package $db createdb" "$log" || error "$how $db, install folder a link of root's: createdb.sql was not read"
+    for d in "$root/linked" "$root/linked/server" "$root/linked/server/schema" "$root/linked/server/schema/$db"; do
+      [ "$(stat -c %U:%G "$d")" = root:root ] || error "$how $db, install folder a link: ${d#"$root"/} is not root's"
+      [ -z "$(find "$d" -maxdepth 0 -perm /022)" ] || error "$how $db, install folder a link: ${d#"$root"/} is open to others"
+    done
+
+    # The same link, but of ds: refused.
+    make_tree
+    mv "$www" "$root/linked"
+    ln -s "$root/linked" "$www"
+    chown -h ds:ds "$www"
+    run "$how" "$db"
+    refused "$how" "$db" "install folder a link of ds"
 
     # The folder of the database a link of ds to a folder of ds.
     make_tree
