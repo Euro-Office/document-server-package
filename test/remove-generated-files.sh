@@ -72,13 +72,14 @@ clean_ds_files" > "$root/out" 2>&1 || error "$1, deb: the postrm stopped: $(cat 
 }
 
 # A tree of ds like the one the font script and the editors leave, and the
-# plugins folder.
+# plugins folder. fonts_thumbnailD is a folder whose name starts like the
+# thumbnails; what is in it is not generated and stays.
 make_tree() {
   rm -rf "$sdkjs" "$www/sdkjs-plugins"
-  mkdir -p "$sdkjs/common/Images" "$sdkjs/word/sub" "$sdkjs/cell" "$www/sdkjs-plugins/p"
+  mkdir -p "$sdkjs/common/Images/fonts_thumbnailD" "$sdkjs/word/sub" "$sdkjs/cell" "$www/sdkjs-plugins/p"
   for f in common/AllFonts.js common/Images/fonts_thumbnail.png common/Images/fonts_thumbnail@2x.png \
     word/sdk-all.cache cell/sdk-all.cache common/other.js common/Images/other.png word/sdk-all.js \
-    word/sub/sdk-all.cache; do
+    word/sub/sdk-all.cache common/Images/fonts_thumbnailD/x; do
     echo x > "$sdkjs/$f"
   done
   echo x > "$www/sdkjs-plugins/p/config.json"
@@ -95,8 +96,9 @@ kept() {
   done
 }
 
-# A folder of root's with files of the names that are deleted.
-make_victim() {
+# A folder of root's, outside the tree, with files of the names that are
+# deleted.
+make_outside() {
   rm -rf "$1"
   mkdir -p "$1/Images"
   echo keep > "$1/AllFonts.js"
@@ -104,7 +106,7 @@ make_victim() {
   echo keep > "$1/fonts_thumbnail.png"
   echo keep > "$1/Images/fonts_thumbnail.png"
 }
-check_victim() {
+check_outside() {
   for f in AllFonts.js sdk-all.cache fonts_thumbnail.png Images/fonts_thumbnail.png; do
     [ -f "$1/$f" ] || error "$2: root deleted $f in the folder a link led to"
   done
@@ -122,7 +124,8 @@ for how in deb rpm-0 rpm-1; do
       gone word/sdk-all.cache cell/sdk-all.cache common/AllFonts.js common/Images/fonts_thumbnail.png \
         common/Images/fonts_thumbnail@2x.png ;;
   esac
-  kept common/other.js common/Images/other.png word/sdk-all.js word/sub/sdk-all.cache
+  kept common/other.js common/Images/other.png word/sdk-all.js word/sub/sdk-all.cache \
+    common/Images/fonts_thumbnailD/x
   case $how in
     rpm-1) [ -f "$www/sdkjs-plugins/p/config.json" ] || error "$how, normal use: sdkjs-plugins was deleted" ;;
     *) [ ! -e "$www/sdkjs-plugins" ] || error "$how, normal use: sdkjs-plugins was not deleted" ;;
@@ -131,32 +134,32 @@ for how in deb rpm-0 rpm-1; do
   # sdkjs/common is a link of ds to a folder of root's.
   make_tree
   rm -rf "$sdkjs/common"
-  make_victim "$root/victim-common"
-  ln -s "$root/victim-common" "$sdkjs/common"
+  make_outside "$root/outside-common"
+  ln -s "$root/outside-common" "$sdkjs/common"
   chown -h ds:ds "$sdkjs/common"
   run "common a link" "$how"
-  check_victim "$root/victim-common" "$how, sdkjs/common a link"
+  check_outside "$root/outside-common" "$how, sdkjs/common a link"
 
   # sdkjs/common/Images is a link of ds to a folder of root's.
   make_tree
   rm -rf "$sdkjs/common/Images"
-  make_victim "$root/victim-images"
-  ln -s "$root/victim-images" "$sdkjs/common/Images"
+  make_outside "$root/outside-images"
+  ln -s "$root/outside-images" "$sdkjs/common/Images"
   chown -h ds:ds "$sdkjs/common/Images"
   run "Images a link" "$how"
-  check_victim "$root/victim-images" "$how, sdkjs/common/Images a link"
+  check_outside "$root/outside-images" "$how, sdkjs/common/Images a link"
 
   # The generated files themselves are links of ds to files of root's: at
   # most the links go, the files stay.
   make_tree
-  make_victim "$root/victim-files"
+  make_outside "$root/outside-files"
   for f in common/AllFonts.js common/Images/fonts_thumbnail.png word/sdk-all.cache; do
     rm -f "$sdkjs/$f"
-    ln -s "$root/victim-files/$(basename "$f")" "$sdkjs/$f"
+    ln -s "$root/outside-files/$(basename "$f")" "$sdkjs/$f"
     chown -h ds:ds "$sdkjs/$f"
   done
   run "files links" "$how"
-  check_victim "$root/victim-files" "$how, generated files links"
+  check_outside "$root/outside-files" "$how, generated files links"
 
   # sdkjs-plugins is a link of ds to a folder of root's: at most the link
   # goes, what is in the folder stays.
