@@ -66,6 +66,7 @@ jobs:
           [ -x /usr/sbin/logrotate ] || { sudo apt-get update && sudo apt-get install -y logrotate; }
           sudo bash test/cleanups-as-ds.sh
           sudo bash test/without-runuser.sh bash test/cleanups-as-ds.sh
+          sudo bash test/remove-generated-files.sh
 
       # The webroot cases need folders of root and of ds.
       - name: Let's Encrypt script, as root with a ds account
