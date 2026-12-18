@@ -249,7 +249,8 @@ case "$1" in
     # way one at a time. Fails when a link is not root's, when a folder on the
     # way, or one that holds a link, is not root's or is open to others, or after
     # 40 links. Call it as $(physical_folder ...): it changes IFS and turns off
-    # file name expansion for itself.
+    # file name expansion for itself. When it fails, it prints what stops it
+    # instead, with the command that would change that.
     physical_folder() {
       set -f
       IFS=/
@@ -265,11 +266,17 @@ case "$1" in
           ..) cur=$(dirname -- "${cur:-/}"); [ "$cur" != / ] || cur=; continue ;;
         esac
         if [ -z "$(find -P "${cur:-/}" -maxdepth 0 -type d -user root ! -perm /022)" ]; then
+          echo "${cur:-/} must be a folder of root's that only root can write to: chown root:root \"${cur:-/}\"; chmod go-w \"${cur:-/}\""
           return 1
         fi
         if [ -L "$cur/$name" ]; then
           hops=$((hops + 1))
-          if [ "$hops" -gt 40 ] || [ -z "$(find -P "$cur/$name" -maxdepth 0 -user root)" ]; then
+          if [ "$hops" -gt 40 ]; then
+            echo "more than 40 links on the way"
+            return 1
+          fi
+          if [ -z "$(find -P "$cur/$name" -maxdepth 0 -user root)" ]; then
+            echo "the link $cur/$name must be root's: chown -h root:root \"$cur/$name\""
             return 1
           fi
           link=$(readlink -- "$cur/$name") || return 1
@@ -280,6 +287,7 @@ case "$1" in
         elif [ -d "$cur/$name" ]; then
           cur=$cur/$name
         else
+          echo "$cur/$name is not a folder"
           return 1
         fi
       done
@@ -369,7 +377,8 @@ if [ "$IS_UPGRADE" = "true" ]; then
   # way one at a time. Fails when a link is not root's, when a folder on the
   # way, or one that holds a link, is not root's or is open to others, or after
   # 40 links. Call it as $(physical_folder ...): it changes IFS and turns off
-  # file name expansion for itself.
+  # file name expansion for itself. When it fails, it prints what stops it
+  # instead, with the command that would change that.
   physical_folder() {
     set -f
     IFS=/
@@ -385,11 +394,17 @@ if [ "$IS_UPGRADE" = "true" ]; then
         ..) cur=$(dirname -- "${cur:-/}"); [ "$cur" != / ] || cur=; continue ;;
       esac
       if [ -z "$(find -P "${cur:-/}" -maxdepth 0 -type d -user root ! -perm /022)" ]; then
+        echo "${cur:-/} must be a folder of root's that only root can write to: chown root:root \"${cur:-/}\"; chmod go-w \"${cur:-/}\""
         return 1
       fi
       if [ -L "$cur/$name" ]; then
         hops=$((hops + 1))
-        if [ "$hops" -gt 40 ] || [ -z "$(find -P "$cur/$name" -maxdepth 0 -user root)" ]; then
+        if [ "$hops" -gt 40 ]; then
+          echo "more than 40 links on the way"
+          return 1
+        fi
+        if [ -z "$(find -P "$cur/$name" -maxdepth 0 -user root)" ]; then
+          echo "the link $cur/$name must be root's: chown -h root:root \"$cur/$name\""
           return 1
         fi
         link=$(readlink -- "$cur/$name") || return 1
@@ -400,6 +415,7 @@ if [ "$IS_UPGRADE" = "true" ]; then
       elif [ -d "$cur/$name" ]; then
         cur=$cur/$name
       else
+        echo "$cur/$name is not a folder"
         return 1
       fi
     done
@@ -419,6 +435,7 @@ if [ "$IS_UPGRADE" = "true" ]; then
   check_schema_files() {
     if ! schema_top=$(physical_folder "$DIR"); then
       echo "FAILURE: $DIR does not lead to a folder through links and folders of root's alone"
+      echo "$schema_top"
       exit 1
     fi
     for f in "$schema_top" "$schema_top/server" "$schema_top/server/schema" "$schema_top/server/schema/$1"; do
