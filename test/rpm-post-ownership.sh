@@ -5,7 +5,9 @@
 # The rpm package installs the nginx configuration that root loads, and its
 # %post runs as root over folders that ds writes to. Checks that the package
 # gives the nginx configuration and the database schema files to root and that
-# an upgrade hands back what older packages gave to ds.
+# an upgrade hands back what older packages gave to ds. Older packages also
+# gave the schema files to ds, and rpm may keep an unchanged file on an
+# upgrade, so %pre deletes them on an upgrade for rpm to install new ones.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -69,6 +71,99 @@ else
   done
   [ "$(stat -c %U "$root/elsewhere")" = ds ] || error "%post followed a link in the nginx configuration"
 fi
+
+# 4. On an upgrade, %pre makes the schema folders root's and closed to others
+# and deletes the schema files that root reads, also one that is still open
+# for writing. It leaves a folder that is a link as it is.
+www="$root/www"
+stubs="$root/stubs"
+mkdir -p "$stubs"
+for tool in getent groupadd useradd usermod systemctl documentserver-prepare4shutdown.sh; do
+  printf '#!/bin/sh\nexit 0\n' > "$stubs/$tool"
+  chmod 755 "$stubs/$tool"
+done
+pre=$(awk '/^%pre$/ {p=1; next} /^%post$/ {exit} p' "$spec" |
+  sed -e "s|%{_localstatedir}/www/%{_ds_prefix}|$www|g" -e "s|%{package_services}|ds-docservice|g")
+if ! printf '%s\n' "$pre" | grep -q schema; then
+  error "%pre of $spec does not clean up the schema files"
+fi
+# The tree as an older package left it: all of it ds's and open to all.
+make_schema() {
+  local db
+  rm -rf "$www" "$root/linked" "$root/other"
+  for db in postgresql mysql; do
+    mkdir -p "$www/server/schema/$db/upgrade"
+    echo "-- package" > "$www/server/schema/$db/createdb.sql"
+    echo "-- package" > "$www/server/schema/$db/removetbl.sql"
+    echo "-- package" > "$www/server/schema/$db/upgrade/upgradev1.sql"
+  done
+  chown -R ds:ds "$www"
+  find "$www" -type d -exec chmod 777 {} +
+}
+# run_pre <case> <argument>: runs %pre with sh, as rpm does.
+run_pre() {
+  PATH="$stubs:$PATH" sh -c "$pre" sh "$2" > "$root/out" 2>&1 || error "$1: %pre stopped: $(cat "$root/out")"
+}
+schema_gone() {
+  local db f
+  for db in postgresql mysql; do
+    for f in createdb removetbl; do
+      [ ! -e "$1/server/schema/$db/$f.sql" ] || error "$2: $db/$f.sql was not deleted"
+    done
+    [ -f "$1/server/schema/$db/upgrade/upgradev1.sql" ] || error "$2: $db/upgrade/upgradev1.sql was deleted"
+  done
+  for d in "$1" "$1/server" "$1/server/schema" "$1/server/schema/postgresql" "$1/server/schema/mysql"; do
+    [ "$(stat -c %U:%G "$d")" = root:root ] || error "$2: ${d#"$root"/} is not root's"
+    [ -z "$(find "$d" -maxdepth 0 -perm /022)" ] || error "$2: ${d#"$root"/} is open to others"
+  done
+}
+
+# Upgrade, with createdb.sql open for writing: the file is deleted, so the
+# open file is no longer the one at that path.
+make_schema
+exec 9>> "$www/server/schema/postgresql/createdb.sql"
+run_pre "upgrade" 2
+exec 9>&-
+schema_gone "$www" "upgrade"
+
+# Install: nothing is changed.
+make_schema
+run_pre "install" 1
+[ -f "$www/server/schema/postgresql/createdb.sql" ] || error "install: createdb.sql was deleted"
+[ "$(stat -c %U "$www/server")" = ds ] || error "install: the folders were changed"
+
+# The install folder a link of root's: the folder it leads to is cleaned up.
+make_schema
+mv "$www" "$root/linked"
+ln -s "$root/linked" "$www"
+run_pre "install folder a link of root's" 2
+schema_gone "$root/linked" "install folder a link of root's"
+
+# schema/postgresql a link of ds to a folder of root's: what is in that
+# folder stays as it was; mysql is cleaned up.
+make_schema
+mkdir -p "$root/other"
+echo "-- other" > "$root/other/createdb.sql"
+chmod 777 "$root/other"
+rm -rf "$www/server/schema/postgresql"
+ln -s "$root/other" "$www/server/schema/postgresql"
+chown -h ds:ds "$www/server/schema/postgresql"
+run_pre "schema/postgresql a link" 2
+[ -f "$root/other/createdb.sql" ] || error "schema/postgresql a link: the file in the folder it led to was deleted"
+[ "$(stat -c %a "$root/other")" = 777 ] || error "schema/postgresql a link: the folder it led to was changed"
+[ ! -e "$www/server/schema/mysql/createdb.sql" ] || error "schema/postgresql a link: mysql/createdb.sql was not deleted"
+
+# server a link of ds: nothing below it is touched.
+make_schema
+mv "$www/server" "$root/other"
+ln -s "$root/other" "$www/server"
+chown -h ds:ds "$www/server"
+run_pre "server a link" 2
+[ -f "$root/other/schema/mysql/createdb.sql" ] || error "server a link: a file in the folder it led to was deleted"
+
+# No schema folders: %pre goes on.
+rm -rf "$www" "$root/other"
+run_pre "no schema folders" 2
 
 if [ "$fail" = 0 ]; then
   echo "rpm %post ownership: all cases passed"
