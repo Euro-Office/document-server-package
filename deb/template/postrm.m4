@@ -43,9 +43,14 @@ clean_ds_files() {
 	DIR="/var/www/M4_DS_PREFIX"
 	LOG_DIR="/var/log/M4_DS_PREFIX"
 	APP_DIR="/var/lib/M4_DS_PREFIX"
-	rm -f $DIR/sdkjs/common/AllFonts.js
-	rm -f $DIR/sdkjs/common/Images/fonts_thumbnail*
-	rm -f $DIR/sdkjs/*/sdk-all.cache
+	# The generated files in sdkjs, a folder of ds: find deletes them in
+	# place and does not follow links (-P), also not into folders.
+	if [ -d "$DIR/sdkjs" ]; then
+		find -P "$DIR/sdkjs" -mindepth 2 -maxdepth 3 ! -type d \( \
+			\( -name sdk-all.cache ! -path "$DIR/sdkjs/*/*/*" \) -o \
+			-path "$DIR/sdkjs/common/AllFonts.js" -o \
+			-path "$DIR/sdkjs/common/Images/fonts_thumbnail*" \) -delete || true
+	fi
 	rm -f $DIR/server/FileConverter/bin/font_selection.bin
 	rm -f $DIR/server/FileConverter/bin/AllFonts.js
 	rm -fr $DIR/fonts
