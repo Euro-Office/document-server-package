@@ -139,6 +139,17 @@ ln -s "$root/linked" "$www"
 run_pre "install folder a link of root's" 2
 schema_gone "$root/linked" "install folder a link of root's"
 
+# The same link, but of ds: the folder it leads to stays as it was.
+make_schema
+mv "$www" "$root/linked"
+ln -s "$root/linked" "$www"
+chown -h ds:ds "$www"
+run_pre "install folder a link of ds" 2
+[ -f "$root/linked/server/schema/postgresql/createdb.sql" ] ||
+  error "install folder a link of ds: a file in the folder it led to was deleted"
+[ "$(stat -c %U:%a "$root/linked/server")" = ds:777 ] ||
+  error "install folder a link of ds: the folder it led to was changed"
+
 # schema/postgresql a link of ds to a folder of root's: what is in that
 # folder stays as it was; mysql is cleaned up.
 make_schema
