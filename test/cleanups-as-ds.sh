@@ -5,11 +5,11 @@
 # Root runs two cleanups over folders of ds: logrotate's stanza for the
 # converter's errors folder (daily) and the cache cleanup in the deb postinst
 # and the rpm %post (on every upgrade). Checks that ds does the deleting
-# there, in a session of its own, with its input from /dev/null and its output
-# through a pipe; that old entries are still removed; and that a link which
-# ds put in place of these folders does not make root delete what it leads
-# to. What ds cannot delete must not stop the package script. The logrotate
-# cases need logrotate.
+# there, in a session of its own, with its input from /dev/null, its output
+# through a pipe and none of the caller's other open files (3 to 9); that old
+# entries are still removed; and that when these folders are links, only what
+# ds may delete is removed. What ds cannot delete must not stop the package
+# script. The logrotate cases need logrotate.
 set -eu
 # -P: the tree is found also when the script is called through a linked
 # folder. CDPATH is cleared so that the relative cd stays in this tree.
@@ -37,31 +37,39 @@ mkdir -p "$files" "$stubs"
 chmod 755 "$stubs"
 chown -R ds:ds "$lib"
 our_session=$(cut -d ' ' -f 6 "/proc/$$/stat")
-# The callers get a file as their input, so that the tools show whether they
-# read /dev/null instead.
+# The callers get a file as their input and on fds 3 to 9, so that the tools
+# show whether they read /dev/null instead and whether these fds were closed.
 echo input > "$root/input"
 
-# A stub in front of PATH notes who runs the tool, in which session and where
-# its input and output go, then runs the real tool.
+# A stub in front of PATH notes who runs the tool, in which session, where its
+# input and output go and which of the fds 3 to 9 are open, then runs the real
+# tool.
 for tool in find rm; do
   real=$(command -v "$tool")
   : > "$root/calls-$tool"
   chmod 666 "$root/calls-$tool"
   cat > "$stubs/$tool" << EOF
 #!/bin/sh
-echo "\$(id -un) \$(cut -d ' ' -f 6 /proc/\$\$/stat) \$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1)" >> "$root/calls-$tool"
+open=none
+for fd in 3 4 5 6 7 8 9; do
+  if [ -e "/proc/\$\$/fd/\$fd" ]; then
+    open="\${open#none},\$fd"
+  fi
+done
+echo "\$(id -un) \$(cut -d ' ' -f 6 /proc/\$\$/stat) \$(readlink /proc/\$\$/fd/0) \$(readlink /proc/\$\$/fd/1) \$open" >> "$root/calls-$tool"
 exec "$real" "\$@"
 EOF
   chmod 755 "$stubs/$tool"
 done
 
 # check_calls <tool> <case>: every run of the tool was by ds, in a session
-# other than ours, with input from /dev/null and output into a pipe.
+# other than ours, with input from /dev/null, output into a pipe and none of
+# the fds 3 to 9 open.
 check_calls() {
   if [ ! -s "$root/calls-$1" ]; then
     error "$2: $1 did not run"
   fi
-  while read -r user session input output; do
+  while read -r user session input output open; do
     [ "$user" = ds ] || error "$2: $1 ran as $user, not as ds"
     [ "$session" != "$our_session" ] || error "$2: $1 ran in the caller's session"
     [ "$input" = /dev/null ] || error "$2: the input of $1 was $input, not /dev/null"
@@ -69,6 +77,7 @@ check_calls() {
       pipe:*) ;;
       *) error "$2: the output of $1 went to $output, not into a pipe" ;;
     esac
+    [ "$open" = none ] || error "$2: $1 had the caller's fds ${open#,} open"
   done < "$root/calls-$1"
   : > "$root/calls-$1"
 }
@@ -100,7 +109,8 @@ if command -v logrotate > /dev/null 2>&1; then
   chmod 644 "$root/logrotate.conf"
   run_logrotate() {
     rm -f "$root/logrotate.state"
-    PATH="$stubs:$PATH" logrotate -f -s "$root/logrotate.state" "$root/logrotate.conf" < "$root/input" > "$root/logrotate.out" 2>&1 ||
+    PATH="$stubs:$PATH" logrotate -f -s "$root/logrotate.state" "$root/logrotate.conf" < "$root/input" > "$root/logrotate.out" 2>&1 \
+      3< "$root/input" 4< "$root/input" 5< "$root/input" 6< "$root/input" 7< "$root/input" 8< "$root/input" 9< "$root/input" ||
       true
   }
 
@@ -143,7 +153,8 @@ for script in deb/template/postinst.m4 rpm/common.spec; do
   fi
   block=$(printf '%s\n' "$block" | sed "s|/var/lib/%{_ds_prefix}|$lib|g")
   run_block() {
-    APP_DIR="$lib" PATH="$stubs:$PATH" bash -e -c "$block" < "$root/input" > "$root/block.out" 2>&1 ||
+    APP_DIR="$lib" PATH="$stubs:$PATH" bash -e -c "$block" < "$root/input" > "$root/block.out" 2>&1 \
+      3< "$root/input" 4< "$root/input" 5< "$root/input" 6< "$root/input" 7< "$root/input" 8< "$root/input" 9< "$root/input" ||
       error "$script, $1: the cache cleanup stopped the script: $(cat "$root/block.out")"
   }
 
