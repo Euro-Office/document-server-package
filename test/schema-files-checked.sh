@@ -7,7 +7,8 @@
 # configure scripts of rpm and apt-rpm. An earlier version left these folders
 # to ds. Checks that the scripts make the folders root's and closed to others
 # before anything is read, that they stop when one of the folders is a link,
-# and that they read only plain files of root's. Takes the code from the
+# and that they read only plain files of root's, and that the mysql client
+# of the rpm %post sends no local files. Takes the code from the
 # scripts as they are and runs it with stand-ins for json, psql, mysql and
 # service that write down what they read.
 set -eu
@@ -151,6 +152,11 @@ for how in deb rpm-post rpm apt-rpm; do
     run "$how" "$db"
     [ "$status" = 0 ] || error "$how $db, normal use: exit $status: $(tail -n 3 "$root/out")"
     grep -q "^-- package $db createdb" "$log" || error "$how $db, normal use: createdb.sql was not read"
+    # The rpm %post takes the database server from local.json, so its mysql
+    # client must not send local files to it.
+    if [ "$how" = rpm-post ] && [ "$db" = mysql ] && grep '^mysql ' "$log" | grep -qv -e ' --local-infile=0 '; then
+      error "$how $db, normal use: mysql runs without --local-infile=0"
+    fi
     for d in "$www" "$www/server" "$www/server/schema" "$www/server/schema/$db"; do
       [ "$(stat -c %U:%G "$d")" = root:root ] || error "$how $db, normal use: ${d#"$root"/} is not root's"
       [ -z "$(find "$d" -maxdepth 0 -perm /022)" ] || error "$how $db, normal use: ${d#"$root"/} is open to others"
