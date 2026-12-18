@@ -336,8 +336,11 @@ esac
 
 if [ "$IS_UPGRADE" = "true" ]; then
   # Earlier packages gave the nginx configuration to ds, and rpm keeps the
-  # owner of a changed ds.conf, so hand the files back to root
+  # owner and the mode of a changed ds.conf, so hand the files back to root,
+  # and then, when all in the folders is root's, close them to others: ds
+  # may have made a file writable for all while it was its own.
   find %{_sysconfdir}/%{_ds_prefix}*/nginx -xdev ! -type l ! -user root -exec chown -h root:root {} +
+  find %{_sysconfdir}/%{_ds_prefix}*/nginx -xdev ! -type l -perm /022 -exec chmod go-w {} +
 
   NGINX_CONF=%{_sysconfdir}/%{_ds_prefix}/nginx/ds.conf
   if [ -e $NGINX_CONF ] && ! grep -q secure_link_secret $NGINX_CONF; then
