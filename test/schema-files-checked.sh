@@ -7,8 +7,8 @@
 # configure scripts of rpm and apt-rpm. An earlier version left these folders
 # to ds. Checks that the scripts make the folders root's and closed to others
 # before anything is read, that they stop when one of the folders is a link,
-# except an install folder that is a link of root's, and that they read only
-# plain files of root's, and that the mysql client
+# except an install folder that leads through links and folders of root's
+# alone, and that they read only plain files of root's, and that the mysql client
 # of the rpm %post sends no local files. Takes the code from the
 # scripts as they are and runs it with stand-ins for json, psql, mysql and
 # service that write down what they read.
@@ -28,7 +28,9 @@ error() {
   fail=1
 }
 
-root=$(mktemp -d)
+# The scripts want every folder above the install folder to be root's and
+# closed to others, which /tmp is not, so the tree is made in /run.
+root=$(mktemp -d /run/schema-files-checked.XXXXXX)
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 # www stands for /var/www/<prefix>.
@@ -79,6 +81,9 @@ function_of() {
 
 postinst=deb/template/postinst.m4
 spec=rpm/common.spec
+# The spec defines physical_folder in %pre and in %post: take the one of %post.
+spec_post=$root/spec-post
+awk '/^%post$/ {p=1} p' "$spec" > "$spec_post"
 rpm_db=$(awk '/#load_db_params/ {p=1} p {print} p && /Incorrect DB_TYPE value/ {e=1} e && /^    esac$/ {exit}' "$spec")
 
 # code_of <how> <db>: the code that reads the schema files of <db>, as the
@@ -87,14 +92,17 @@ code_of() {
   local file
   case $1 in
     deb)
-      printf '%s\n' "$(function_of "$postinst" check_schema_files)" "$(function_of "$postinst" install_postges)" \
+      printf '%s\n' "$(function_of "$postinst" physical_folder)" \
+        "$(function_of "$postinst" check_schema_files)" "$(function_of "$postinst" install_postges)" \
         "$(function_of "$postinst" install_mysql)"
       if [ "$2" = postgresql ]; then echo install_postges; else echo install_mysql; fi ;;
     rpm-post)
-      printf '%s\n' "$(function_of "$spec" check_schema_files)" "$rpm_db" ;;
+      printf '%s\n' "$(function_of "$spec_post" physical_folder)" "$(function_of "$spec_post" check_schema_files)" \
+        "$rpm_db" ;;
     *)
       file=$1/bin/documentserver-configure.sh.m4
-      printf '%s\n' "$(function_of "$file" check_schema_files)" "$(function_of "$file" check_db_schema)" \
+      printf '%s\n' "$(function_of "$file" physical_folder)" \
+        "$(function_of "$file" check_schema_files)" "$(function_of "$file" check_db_schema)" \
         "$(function_of "$file" execute_postgres_scripts)" "$(function_of "$file" execute_mysql_sqript)"
       if [ "$2" = postgresql ]; then echo execute_postgres_scripts; else echo execute_mysql_sqript; fi ;;
   esac
@@ -104,7 +112,8 @@ code_of() {
 # the files root's as the package installs them.
 make_tree() {
   local db f
-  rm -rf "$www" "$root/elsewhere" "$root/linked" "$root/data"
+  rm -rf "$www" "$root/elsewhere" "$root/linked" "$root/data" "$root/rdata" "$root/open"
+  chmod 755 "$root"
   mkdir -p "$www/server/schema/postgresql" "$www/server/schema/mysql" "$root/elsewhere"
   for db in postgresql mysql; do
     for f in removetbl createdb; do
@@ -180,24 +189,80 @@ for how in deb rpm-post rpm apt-rpm; do
       [ -z "$(find "$d" -maxdepth 0 -perm /022)" ] || error "$how $db, install folder a link: ${d#"$root"/} is open to others"
     done
 
-    # The install folder a link of root's that leads on through a link in a
-    # folder of ds. ds points that link to its own tree after the check:
-    # psql and mysql still get the files that were checked.
+    # The install folder a relative link of root's that leads on through a
+    # relative link of root's in a folder of root's, as an admin may set it
+    # up: the files are read. When that link is pointed elsewhere after the
+    # check, psql and mysql still get the files that were checked.
     make_tree
-    mkdir -p "$root/data" "$root/elsewhere/dstree/server/schema/$db"
+    mkdir -p "$root/rdata" "$root/elsewhere/dstree/server/schema/$db"
     mv "$www" "$root/linked"
-    ln -s "$root/linked" "$root/data/link"
-    ln -s "$root/data/link" "$www"
+    ln -s ../linked "$root/rdata/link"
+    ln -s ./rdata/link "$www"
     for f in removetbl createdb; do
       echo "-- not the package $f" > "$root/elsewhere/dstree/server/schema/$db/$f.sql"
     done
-    chown -hR ds:ds "$root/data" "$root/elsewhere/dstree"
-    repoint_link=$root/data/link repoint_to=$root/elsewhere/dstree run "$how" "$db"
-    [ "$status" = 0 ] || error "$how $db, link chain: exit $status: $(tail -n 3 "$root/out")"
-    grep -q "^-- package $db createdb" "$log" || error "$how $db, link chain: createdb.sql was not read"
+    chown -hR ds:ds "$root/elsewhere/dstree"
+    repoint_link=$root/rdata/link repoint_to=$root/elsewhere/dstree run "$how" "$db"
+    [ "$status" = 0 ] || error "$how $db, link chain of root's: exit $status: $(tail -n 3 "$root/out")"
+    grep -q "^-- package $db createdb" "$log" || error "$how $db, link chain of root's: createdb.sql was not read"
     if grep -q '^-- not the package' "$log"; then
-      error "$how $db, link chain: a file of ds was read: $(grep -m 1 '^-- not the package' "$log")"
+      error "$how $db, link chain of root's: a file of ds was read: $(grep -m 1 '^-- not the package' "$log")"
     fi
+
+    # The install folder a link of root's that leads on through a link of ds
+    # in a folder of ds: refused, and the folder that link leads to is left
+    # as it was.
+    make_tree
+    mkdir -p "$root/data"
+    mv "$www" "$root/elsewhere/dsfolder"
+    ln -s "$root/elsewhere/dsfolder" "$root/data/link"
+    ln -s "$root/data/link" "$www"
+    chown -h ds:ds "$root/data" "$root/data/link" "$root/elsewhere/dsfolder"
+    chmod 775 "$root/elsewhere/dsfolder"
+    run "$how" "$db"
+    refused "$how" "$db" "link chain through a folder of ds"
+    [ "$(stat -c %U:%a "$root/elsewhere/dsfolder")" = ds:775 ] ||
+      error "$how $db, link chain through a folder of ds: the folder it led to was changed"
+
+    # A link of root's in a folder of root's that is open to others: refused.
+    make_tree
+    mkdir -p "$root/open"
+    chmod 1777 "$root/open"
+    mv "$www" "$root/linked"
+    ln -s "$root/linked" "$root/open/link"
+    ln -s "$root/open/link" "$www"
+    run "$how" "$db"
+    refused "$how" "$db" "link in a folder open to others"
+    [ "$(stat -c %U:%a "$root/linked/server")" = ds:777 ] ||
+      error "$how $db, link in a folder open to others: the folder it led to was changed"
+
+    # The install folder a link of root's to a folder in a folder of ds:
+    # refused.
+    make_tree
+    mkdir -p "$root/data"
+    mv "$www" "$root/data/real"
+    chown ds:ds "$root/data"
+    ln -s "$root/data/real" "$www"
+    run "$how" "$db"
+    refused "$how" "$db" "install folder in a folder of ds"
+    [ "$(stat -c %U:%a "$root/data/real/server")" = ds:777 ] ||
+      error "$how $db, install folder in a folder of ds: the folder it led to was changed"
+
+    # The folder that holds the install folder open to others: refused.
+    make_tree
+    chmod 777 "$root"
+    run "$how" "$db"
+    chmod 755 "$root"
+    refused "$how" "$db" "the folder above the install folder open to others"
+    [ "$(stat -c %U:%a "$www/server")" = ds:777 ] ||
+      error "$how $db, the folder above open to others: the install folder was changed"
+
+    # A link of root's that leads to itself: refused.
+    make_tree
+    rm -rf "$www"
+    ln -s "$www" "$www"
+    run "$how" "$db"
+    refused "$how" "$db" "a link that leads to itself"
 
     # The same link, but of ds: refused.
     make_tree
