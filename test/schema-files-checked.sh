@@ -47,6 +47,7 @@ cat > "$stubs/psql" <<'EOF'
 #!/usr/bin/env bash
 [ -z "$REPOINT_LINK" ] || ln -sfn "$REPOINT_TO" "$REPOINT_LINK"
 echo "psql $*" >> "$CALLS"
+echo "psql PGPASSFILE=${PGPASSFILE-unset}" >> "$CALLS"
 while [ $# -gt 0 ]; do
   if [ "$1" = -f ]; then cat -- "$2" >> "$CALLS"; fi
   shift
@@ -173,6 +174,15 @@ for how in deb rpm-post rpm apt-rpm; do
     # client must not send local files to it.
     if [ "$how" = rpm-post ] && [ "$db" = mysql ] && grep '^mysql ' "$log" | grep -qv -e ' --local-infile=0 '; then
       error "$how $db, normal use: mysql runs without --local-infile=0"
+    fi
+    # Nor may psql send it a password of root's or run root's ~/.psqlrc.
+    if [ "$how" = rpm-post ] && [ "$db" = postgresql ]; then
+      if grep '^psql ' "$log" | grep -v '^psql PGPASSFILE=' | grep -qv -e ' -X '; then
+        error "$how $db, normal use: psql runs without -X"
+      fi
+      if grep '^psql PGPASSFILE=' "$log" | grep -qvx 'psql PGPASSFILE=/dev/null'; then
+        error "$how $db, normal use: psql runs with root's password file"
+      fi
     fi
     for d in "$www" "$www/server" "$www/server/schema" "$www/server/schema/$db"; do
       [ "$(stat -c %U:%G "$d")" = root:root ] || error "$how $db, normal use: ${d#"$root"/} is not root's"
