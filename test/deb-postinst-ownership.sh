@@ -66,7 +66,13 @@ for top in "$DIR"*
 do
 PATH=/usr/sbin:/usr/bin:/sbin:/bin find "$top" \( -path "$DIR/server/schema/*" -execdir chown -h root:root {} + \) -o \( -path "$DIR" -o -path "$DIR/server" -o -path "$DIR/server/FileConverter" -o -path "$DIR/npm" -o -path "$DIR/server/tools" -o -path "$DIR/server/tools/*" -o -path "$DIR/server/FileConverter/bin" -o -path "$DIR/server/FileConverter/bin/x2t" -o -path "$DIR/server/FileConverter/bin/*.so*" -o -path "$DIR/npm/json" -o -path "$DIR/server/schema" \) -o -execdir chown -h ds:ds {} +
 done
-chmod a-w -R "$DIR"*
+if command -v runuser > /dev/null 2>&1; then
+AS_DS="runuser -u ds --"
+else
+AS_DS="setpriv --reuid ds --regid ds --init-groups --"
+fi
+setsid -w $AS_DS find "$DIR"* -user ds ! -type l -exec chmod a-w {} + \
+< /dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 2>&1 | cat
 EOF
 )
 if [ "$code" != "$expected" ]; then
@@ -179,6 +185,11 @@ while IFS= read -r p; do
   given+=("$p")
 done < <(find "$DIR" "$DIR-example")
 
+# The modes of the entries kept root's, which the block leaves as they are.
+chmod 0644 "$DIR/server/FileConverter/bin/x2t" "$DIR/server/schema/postgresql/createdb.sql"
+chmod 0755 "$DIR" "$DIR/server/tools"
+kept_modes=$(for k in "${kept[@]}"; do stat -c '%a %n' "$k"; done)
+
 # The hand-over runs find with a PATH of its own; the wrapper goes in front of
 # it. The block itself runs with an empty entry in PATH, which find -execdir
 # refuses when it gets that PATH.
@@ -283,6 +294,16 @@ done
 [ "$(stat -c %U:%G "$root/victim")" = root:root ] || error "the postinst followed a link in a folder of ds"
 [ "$(stat -c %U:%G "$root/victim-ds")" = ds:ds ] || error "the postinst followed a link in the tools or schema folder"
 [ "$(stat -c %U:%G "$root/elsewhere/json")" = ds:ds ] || error "the postinst followed a link in the example folder"
+
+# 4. ds makes its own entries read-only; root changes no mode in the tree,
+# so the entries kept root's keep theirs.
+while IFS= read -r p; do
+  error "still writable after the postinst: $p"
+done < <(find "$DIR" "$DIR-example" -user ds ! -type l -perm /222)
+if [ "$(for k in "${kept[@]}"; do stat -c '%a %n' "$k"; done)" != "$kept_modes" ]; then
+  error "the postinst changed the mode of an entry kept root's"
+  diff <(printf '%s\n' "$kept_modes") <(for k in "${kept[@]}"; do stat -c '%a %n' "$k"; done) || true
+fi
 
 if [ "$fail" = 0 ]; then
   echo "deb postinst ownership: all cases passed"
