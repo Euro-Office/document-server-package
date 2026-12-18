@@ -8,7 +8,8 @@
 # only when it is a plain name, that the secret is copied by json itself, and
 # that each database setting stays one argument of psql and mysql. Takes the code from the
 # scripts as they are and runs it with stand-ins for json, psql, mysql and service
-# that write down how they were called.
+# that write down how they were called. The check of the schema files is
+# replaced by one that passes; test/schema-files-checked.sh covers it.
 #
 # With JSON_TOOL=<path to the json tool of the package> the secret copy also
 # runs with the real tool on a real file.
@@ -67,6 +68,7 @@ run() {
   : > "$log"
   set +e
   CALLS=$log PATH="$root/bin:$PATH" bash -c "set -e
+    check_schema_files() { :; }
     DIR=$root/www LOCAL_CONFIG=$root/local.json JSON_BIN=json JSON='json -I -q -f $root/local.json'
     PSQL='psql -q' CLUSTER_MODE=true DB_HOST=localhost DB_NAME=ds DB_USER=ds
     $2" > /dev/null 2>&1
