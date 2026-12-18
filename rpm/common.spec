@@ -493,14 +493,20 @@ esac
 DIR="%{_localstatedir}/www/%{_ds_prefix}"
 
 # remove v8 cache
-rm -f $DIR/sdkjs/*/sdk-all.cache
+# sdkjs is a folder of ds: find deletes the generated files in place and
+# does not follow links (-P), also not into folders.
+if [ -d "$DIR/sdkjs" ]; then
+  find -P "$DIR/sdkjs" -mindepth 2 -maxdepth 2 ! -type d -name sdk-all.cache -delete || true
+fi
 
 case "$1" in
   0)
     # Uninstall
-    rm -f $DIR/sdkjs/common/AllFonts.js
-    rm -f $DIR/sdkjs/common/Images/fonts_thumbnail*
-    rm -f $DIR/sdkjs/*/sdk-all.cache
+    if [ -d "$DIR/sdkjs" ]; then
+      find -P "$DIR/sdkjs" -mindepth 2 -maxdepth 3 ! -type d \( \
+        -path "$DIR/sdkjs/common/AllFonts.js" -o \
+        -path "$DIR/sdkjs/common/Images/fonts_thumbnail*" \) -delete || true
+    fi
     rm -f $DIR/server/FileConverter/bin/font_selection.bin
     rm -f $DIR/server/FileConverter/bin/AllFonts.js
     rm -f $DIR/fonts/*
