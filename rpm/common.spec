@@ -235,6 +235,31 @@ case "$1" in
         systemctl stop $SVC
       fi
     done
+
+    # Older packages gave the database schema files and their folders to ds.
+    # rpm may keep a file that is unchanged on an upgrade and only give it to
+    # root, so it stays the same file that ds may still have open for
+    # writing. The folders are made root's and closed to others, top down,
+    # and the schema files that root reads are deleted, so that rpm installs
+    # new ones. A folder that is a link is left as it is (the install folder
+    # itself may be a link of root's); the schema check after the install
+    # then stops.
+    DIR="%{_localstatedir}/www/%{_ds_prefix}"
+    schema_top=$DIR
+    if [ -L "$DIR" ] && [ -n "$(find -P "$DIR" -maxdepth 0 -user root)" ]; then
+      schema_top=$(CDPATH='' cd -P -- "$DIR" && pwd)
+    fi
+    lock_folder() {
+      [ ! -L "$1" ] && [ -d "$1" ] && chown -h root:root "$1" && chmod go-w "$1"
+    }
+    if lock_folder "$schema_top" && lock_folder "$schema_top/server" && lock_folder "$schema_top/server/schema"; then
+      for db in postgresql mysql; do
+        if lock_folder "$schema_top/server/schema/$db"; then
+          find -P "$schema_top/server/schema/$db" -mindepth 1 -maxdepth 1 ! -type d \
+            \( -name createdb.sql -o -name removetbl.sql \) -delete || true
+        fi
+      done
+    fi
   ;;
 esac
 exit 0
