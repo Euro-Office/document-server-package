@@ -44,7 +44,9 @@ if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
   exit "$fail"
 fi
 
-root=$(mktemp -d)
+# %pre wants every folder above the install folder to be root's and closed to
+# others, which /tmp is not, so the tree is made in /run.
+root=$(mktemp -d /run/rpm-post-ownership.XXXXXX)
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 etc="$root/etc"
@@ -90,7 +92,8 @@ fi
 # The tree as an older package left it: all of it ds's and open to all.
 make_schema() {
   local db
-  rm -rf "$www" "$root/linked" "$root/other"
+  rm -rf "$www" "$root/linked" "$root/other" "$root/data" "$root/open"
+  chmod 755 "$root"
   for db in postgresql mysql; do
     mkdir -p "$www/server/schema/$db/upgrade"
     echo "-- package" > "$www/server/schema/$db/createdb.sql"
@@ -150,6 +153,43 @@ run_pre "install folder a link of ds" 2
 [ "$(stat -c %U:%a "$root/linked/server")" = ds:777 ] ||
   error "install folder a link of ds: the folder it led to was changed"
 
+# The install folder a link of root's that leads on through a link of ds in
+# a folder of ds: the folder it leads to stays as it was.
+make_schema
+mkdir -p "$root/data"
+mv "$www" "$root/linked"
+ln -s "$root/linked" "$root/data/link"
+ln -s "$root/data/link" "$www"
+chown -hR ds:ds "$root/data"
+run_pre "link chain through a folder of ds" 2
+[ -f "$root/linked/server/schema/postgresql/createdb.sql" ] ||
+  error "link chain through a folder of ds: a file in the folder it led to was deleted"
+[ "$(stat -c %U:%a "$root/linked/server")" = ds:777 ] ||
+  error "link chain through a folder of ds: the folder it led to was changed"
+
+# A link of root's in a folder of root's that is open to others: the folder
+# it leads to stays as it was.
+make_schema
+mkdir -p "$root/open"
+chmod 1777 "$root/open"
+mv "$www" "$root/linked"
+ln -s "$root/linked" "$root/open/link"
+ln -s "$root/open/link" "$www"
+run_pre "link in a folder open to others" 2
+[ -f "$root/linked/server/schema/postgresql/createdb.sql" ] ||
+  error "link in a folder open to others: a file in the folder it led to was deleted"
+[ "$(stat -c %U:%a "$root/linked/server")" = ds:777 ] ||
+  error "link in a folder open to others: the folder it led to was changed"
+
+# The folder that holds the install folder open to others: nothing changed.
+make_schema
+chmod 777 "$root"
+run_pre "the folder above the install folder open to others" 2
+chmod 755 "$root"
+[ -f "$www/server/schema/postgresql/createdb.sql" ] ||
+  error "the folder above open to others: createdb.sql was deleted"
+[ "$(stat -c %U:%a "$www/server")" = ds:777 ] || error "the folder above open to others: the folders were changed"
+
 # schema/postgresql a link of ds to a folder of root's: what is in that
 # folder stays as it was; mysql is cleaned up.
 make_schema
@@ -171,6 +211,12 @@ ln -s "$root/other" "$www/server"
 chown -h ds:ds "$www/server"
 run_pre "server a link" 2
 [ -f "$root/other/schema/mysql/createdb.sql" ] || error "server a link: a file in the folder it led to was deleted"
+
+# The install folder a link of root's that leads to itself: %pre goes on.
+make_schema
+rm -rf "$www"
+ln -s "$www" "$www"
+run_pre "a link that leads to itself" 2
 
 # No schema folders: %pre goes on.
 rm -rf "$www" "$root/other"

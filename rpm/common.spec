@@ -241,18 +241,55 @@ case "$1" in
     # root, so it stays the same file that ds may still have open for
     # writing. The folders are made root's and closed to others, top down,
     # and the schema files that root reads are deleted, so that rpm installs
-    # new ones. A folder that is a link is left as it is (the install folder
-    # itself may be a link of root's); the schema check after the install
-    # then stops.
+    # new ones. The install folder is looked up the same way as the schema
+    # check after the install does it. When that fails, or a folder below it
+    # is a link, the folders are left as they are; that check then stops.
     DIR="%{_localstatedir}/www/%{_ds_prefix}"
-    schema_top=$DIR
-    if [ -L "$DIR" ] && [ -n "$(find -P "$DIR" -maxdepth 0 -user root)" ]; then
-      schema_top=$(CDPATH='' cd -P -- "$DIR" && pwd)
-    fi
+    # Prints the folder that the path $1 leads to, following the links on the
+    # way one at a time. Fails when a link is not root's, when a folder on the
+    # way, or one that holds a link, is not root's or is open to others, or after
+    # 40 links. Call it as $(physical_folder ...): it changes IFS and turns off
+    # file name expansion for itself.
+    physical_folder() {
+      set -f
+      IFS=/
+      set -- $1
+      unset IFS
+      cur=
+      hops=0
+      while [ $# -gt 0 ]; do
+        name=$1
+        shift
+        case $name in
+          ''|.) continue ;;
+          ..) cur=$(dirname -- "${cur:-/}"); [ "$cur" != / ] || cur=; continue ;;
+        esac
+        if [ -z "$(find -P "${cur:-/}" -maxdepth 0 -type d -user root ! -perm /022)" ]; then
+          return 1
+        fi
+        if [ -L "$cur/$name" ]; then
+          hops=$((hops + 1))
+          if [ "$hops" -gt 40 ] || [ -z "$(find -P "$cur/$name" -maxdepth 0 -user root)" ]; then
+            return 1
+          fi
+          link=$(readlink -- "$cur/$name") || return 1
+          case $link in /*) cur= ;; esac
+          IFS=/
+          set -- $link "$@"
+          unset IFS
+        elif [ -d "$cur/$name" ]; then
+          cur=$cur/$name
+        else
+          return 1
+        fi
+      done
+      echo "${cur:-/}"
+    }
     lock_folder() {
       [ ! -L "$1" ] && [ -d "$1" ] && chown -h root:root "$1" && chmod go-w "$1"
     }
-    if lock_folder "$schema_top" && lock_folder "$schema_top/server" && lock_folder "$schema_top/server/schema"; then
+    if schema_top=$(physical_folder "$DIR") && lock_folder "$schema_top" &&
+      lock_folder "$schema_top/server" && lock_folder "$schema_top/server/schema"; then
       for db in postgresql mysql; do
         if lock_folder "$schema_top/server/schema/$db"; then
           find -P "$schema_top/server/schema/$db" -mindepth 1 -maxdepth 1 ! -type d \
@@ -328,21 +365,61 @@ if [ "$IS_UPGRADE" = "true" ]; then
     ${JSON} -I -q -e "if(this.services.CoAuthoring.secret.browser.string===undefined)this.services.CoAuthoring.secret.browser.string = this.services.CoAuthoring.secret.inbox.string"
   fi
 
-  # psql and mysql read the database schema files as root. The folders on the
-  # way to them are made root's and closed to others first, top down, so that
-  # nothing in them can be moved or replaced any more, and then only plain
-  # files of root's, as the package installs them, are read. A folder that is
-  # a link stops the script, except the install folder itself when it is a link
-  # of root's: then the checks start at the folder it leads to, and the
-  # files are read from there, not through the link again.
-  check_schema_files() {
-    schema_top=$DIR
-    if [ -L "$DIR" ]; then
-      if [ -z "$(find -P "$DIR" -maxdepth 0 -user root)" ]; then
-        echo "FAILURE: $DIR is a link that is not root's"
-        exit 1
+  # Prints the folder that the path $1 leads to, following the links on the
+  # way one at a time. Fails when a link is not root's, when a folder on the
+  # way, or one that holds a link, is not root's or is open to others, or after
+  # 40 links. Call it as $(physical_folder ...): it changes IFS and turns off
+  # file name expansion for itself.
+  physical_folder() {
+    set -f
+    IFS=/
+    set -- $1
+    unset IFS
+    cur=
+    hops=0
+    while [ $# -gt 0 ]; do
+      name=$1
+      shift
+      case $name in
+        ''|.) continue ;;
+        ..) cur=$(dirname -- "${cur:-/}"); [ "$cur" != / ] || cur=; continue ;;
+      esac
+      if [ -z "$(find -P "${cur:-/}" -maxdepth 0 -type d -user root ! -perm /022)" ]; then
+        return 1
       fi
-      schema_top=$(CDPATH='' cd -P -- "$DIR" && pwd) || exit 1
+      if [ -L "$cur/$name" ]; then
+        hops=$((hops + 1))
+        if [ "$hops" -gt 40 ] || [ -z "$(find -P "$cur/$name" -maxdepth 0 -user root)" ]; then
+          return 1
+        fi
+        link=$(readlink -- "$cur/$name") || return 1
+        case $link in /*) cur= ;; esac
+        IFS=/
+        set -- $link "$@"
+        unset IFS
+      elif [ -d "$cur/$name" ]; then
+        cur=$cur/$name
+      else
+        return 1
+      fi
+    done
+    echo "${cur:-/}"
+  }
+
+  # psql and mysql read the database schema files as root. The install folder
+  # is looked up one step at a time, following each link on the way: every
+  # link must be root's, and every folder on the way, also one that holds a
+  # link, must be root's and closed to others, so that nobody else can change
+  # where the path leads. The folders below it, down to the schema files, are
+  # then made root's and closed to others, top down, so that nothing in them
+  # can be moved or replaced any more, and only plain files of root's, as the
+  # package installs them, are read, from the folder found, not through the
+  # links again. A folder below the install folder that is a link stops the
+  # script.
+  check_schema_files() {
+    if ! schema_top=$(physical_folder "$DIR"); then
+      echo "FAILURE: $DIR does not lead to a folder through links and folders of root's alone"
+      exit 1
     fi
     for f in "$schema_top" "$schema_top/server" "$schema_top/server/schema" "$schema_top/server/schema/$1"; do
       if [ -L "$f" ] || [ ! -d "$f" ]; then
