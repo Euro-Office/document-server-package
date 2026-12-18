@@ -6,7 +6,8 @@
 # generated in sdkjs, a folder of ds: the deb postrm (clean_ds_files) and the
 # rpm %postun. Checks that these files are still deleted, that nothing else
 # in sdkjs is, and that links in sdkjs are not followed: only the entries in
-# sdkjs itself are deleted.
+# sdkjs itself are deleted. The deb purge and the rpm uninstall also delete
+# sdkjs-plugins, a folder of ds; when it is a link, only the link goes.
 set -eu
 # -P: the tree is found also when the script is called through a linked
 # folder. CDPATH is cleared so that the relative cd stays in this tree.
@@ -50,28 +51,38 @@ fi
 if ! printf '%s\n' "$rpm_block" | grep -q sdkjs; then
   error "the %postun of the rpm was not found"
 fi
+# The plugins part of the deb purge.
+plugins_block=$(awk '/# purge plugins/ {p=1; next} p; p && /^[[:space:]]*fi$/ {exit}' deb/template/postrm.m4)
+if ! printf '%s\n' "$plugins_block" | grep -q sdkjs-plugins; then
+  error "the plugins part of the deb purge was not found"
+fi
 
-# run <name> <how>: deb runs the function with sh -e as the postrm does; rpm-0
-# and rpm-1 run the scriptlet with sh for an uninstall and for an upgrade.
+# run <name> <how>: deb runs the function and the plugins part with sh -e as
+# the postrm does on purge; rpm-0 and rpm-1 run the scriptlet with sh for an
+# uninstall and for an upgrade.
 run() {
   case $2 in
     deb) PATH="$stubs:$PATH" sh -e -c "$deb_block
-clean_ds_files" > "$root/out" 2>&1 || error "$1, deb: the postrm stopped: $(cat "$root/out")" ;;
+clean_ds_files" > "$root/out" 2>&1 || error "$1, deb: the postrm stopped: $(cat "$root/out")"
+      DIR=$www sh -e -c "$plugins_block" > "$root/out" 2>&1 ||
+        error "$1, deb: the purge of the plugins stopped: $(cat "$root/out")" ;;
     rpm-0) PATH="$stubs:$PATH" sh -c "$rpm_block" sh 0 > "$root/out" 2>&1 || true ;;
     rpm-1) PATH="$stubs:$PATH" sh -c "$rpm_block" sh 1 > "$root/out" 2>&1 || true ;;
   esac
 }
 
-# A tree of ds like the one the font script and the editors leave.
+# A tree of ds like the one the font script and the editors leave, and the
+# plugins folder.
 make_tree() {
-  rm -rf "$sdkjs"
-  mkdir -p "$sdkjs/common/Images" "$sdkjs/word/sub" "$sdkjs/cell"
+  rm -rf "$sdkjs" "$www/sdkjs-plugins"
+  mkdir -p "$sdkjs/common/Images" "$sdkjs/word/sub" "$sdkjs/cell" "$www/sdkjs-plugins/p"
   for f in common/AllFonts.js common/Images/fonts_thumbnail.png common/Images/fonts_thumbnail@2x.png \
     word/sdk-all.cache cell/sdk-all.cache common/other.js common/Images/other.png word/sdk-all.js \
     word/sub/sdk-all.cache; do
     echo x > "$sdkjs/$f"
   done
-  chown -R ds:ds "$sdkjs"
+  echo x > "$www/sdkjs-plugins/p/config.json"
+  chown -R ds:ds "$sdkjs" "$www/sdkjs-plugins"
 }
 gone() {
   for f in "$@"; do
@@ -112,6 +123,10 @@ for how in deb rpm-0 rpm-1; do
         common/Images/fonts_thumbnail@2x.png ;;
   esac
   kept common/other.js common/Images/other.png word/sdk-all.js word/sub/sdk-all.cache
+  case $how in
+    rpm-1) [ -f "$www/sdkjs-plugins/p/config.json" ] || error "$how, normal use: sdkjs-plugins was deleted" ;;
+    *) [ ! -e "$www/sdkjs-plugins" ] || error "$how, normal use: sdkjs-plugins was not deleted" ;;
+  esac
 
   # sdkjs/common is a link of ds to a folder of root's.
   make_tree
@@ -142,6 +157,18 @@ for how in deb rpm-0 rpm-1; do
   done
   run "files links" "$how"
   check_victim "$root/victim-files" "$how, generated files links"
+
+  # sdkjs-plugins is a link of ds to a folder of root's: at most the link
+  # goes, what is in the folder stays.
+  make_tree
+  rm -rf "$www/sdkjs-plugins" "$root/outside-plugins"
+  mkdir -p "$root/outside-plugins/p"
+  echo keep > "$root/outside-plugins/p/config.json"
+  ln -s "$root/outside-plugins" "$www/sdkjs-plugins"
+  chown -h ds:ds "$www/sdkjs-plugins"
+  run "plugins a link" "$how"
+  [ -f "$root/outside-plugins/p/config.json" ] ||
+    error "$how, sdkjs-plugins a link: root deleted what is in the folder the link led to"
 
   # No sdkjs left: the scripts go on.
   rm -rf "$sdkjs"
