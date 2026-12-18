@@ -484,8 +484,11 @@ if [ "$IS_UPGRADE" = "true" ]; then
         if [ -n "$DB_PWD" ]; then
           export PGPASSWORD=$DB_PWD
         fi
+        # The server comes from local.json: psql sends it no password from
+        # root's ~/.pgpass and runs nothing from root's ~/.psqlrc.
+        export PGPASSFILE=/dev/null
         # Each value from local.json is one argument of its own, whatever it holds.
-        PSQL=(psql -q -h"$DB_HOST" -U"$DB_USER" -w)
+        PSQL=(psql -X -q -h"$DB_HOST" -U"$DB_USER" -w)
         "${PSQL[@]}" -c ";" >/dev/null 2>&1 || { echo "FAILURE"; exit 1; }
         echo "OK"
 
