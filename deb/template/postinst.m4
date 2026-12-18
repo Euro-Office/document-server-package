@@ -135,7 +135,30 @@ install_db() {
 	esac
 }
 
+# psql and mysql read the database schema files as root. The folders on the
+# way to them are made root's and closed to others first, top down, so that
+# nothing in them can be moved or replaced any more, and then only plain files
+# of root's, as the package installs them, are read. A folder that is a link
+# stops the script.
+check_schema_files() {
+	for f in "$DIR" "$DIR/server" "$DIR/server/schema" "$DIR/server/schema/$1"; do
+		if [ -L "$f" ] || [ ! -d "$f" ]; then
+			echo "ERROR: $f is not a folder" >&2
+			exit 1
+		fi
+		chown -h root:root "$f"
+		chmod go-w "$f"
+	done
+	for f in "$DIR/server/schema/$1/removetbl.sql" "$DIR/server/schema/$1/createdb.sql"; do
+		if [ -L "$f" ] || [ ! -f "$f" ] || [ ! -O "$f" ]; then
+			echo "ERROR: $f is not a file of root's" >&2
+			exit 1
+		fi
+	done
+}
+
 install_postges() {
+	check_schema_files postgresql
 	if [ -n "$DB_PWD" ]; then
 		export PGPASSWORD="$DB_PWD"
 	fi
@@ -178,6 +201,7 @@ install_postges() {
 }
 
 install_mysql() {
+	check_schema_files mysql
 	CONNECTION_PARAMS="-h$DB_HOST -P${DB_PORT:="3306"} -u$DB_USER -p$DB_PWD -w"
 	MYSQL="mysql -q $CONNECTION_PARAMS"
 	# test mysql connection

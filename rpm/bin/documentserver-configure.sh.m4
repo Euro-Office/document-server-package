@@ -401,7 +401,30 @@ check_db_schema(){
 	esac
 }
 
+# psql and mysql read the database schema files as root. The folders on the
+# way to them are made root's and closed to others first, top down, so that
+# nothing in them can be moved or replaced any more, and then only plain files
+# of root's, as the package installs them, are read. A folder that is a link
+# stops the script.
+check_schema_files() {
+	for f in "$DIR" "$DIR/server" "$DIR/server/schema" "$DIR/server/schema/$1"; do
+		if [ -L "$f" ] || [ ! -d "$f" ]; then
+			echo "ERROR: $f is not a folder" >&2
+			exit 1
+		fi
+		chown -h root:root "$f"
+		chmod go-w "$f"
+	done
+	for f in "$DIR/server/schema/$1/removetbl.sql" "$DIR/server/schema/$1/createdb.sql"; do
+		if [ -L "$f" ] || [ ! -f "$f" ] || [ ! -O "$f" ]; then
+			echo "ERROR: $f is not a file of root's" >&2
+			exit 1
+		fi
+	done
+}
+
 execute_postgres_scripts(){
+	check_schema_files postgresql
 	echo -n "Installing PostgreSQL database... "
 
 	DB_SCHEMA=${DB_SCHEMA:-$($JSON_BIN -q -f $LOCAL_CONFIG services.CoAuthoring.sql.pgPoolExtraOptions.options 2>/dev/null | sed -n 's/.*search_path=\([^, ]*\).*/\1/p')}
@@ -436,6 +459,7 @@ establish_postgres_conn() {
 }
 
 execute_mysql_sqript(){
+	check_schema_files mysql
 	echo -n "Installing MYSQL database... "
 	$MYSQL -e "CREATE DATABASE IF NOT EXISTS $DB_NAME CHARACTER SET utf8 COLLATE 'utf8_general_ci';" 
 	$MYSQL "$DB_NAME" < "$DIR/server/schema/mysql/createdb.sql" 

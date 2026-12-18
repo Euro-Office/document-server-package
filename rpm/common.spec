@@ -303,6 +303,28 @@ if [ "$IS_UPGRADE" = "true" ]; then
     ${JSON} -I -q -e "if(this.services.CoAuthoring.secret.browser.string===undefined)this.services.CoAuthoring.secret.browser.string = this.services.CoAuthoring.secret.inbox.string"
   fi
 
+  # psql and mysql read the database schema files as root. The folders on the
+  # way to them are made root's and closed to others first, top down, so that
+  # nothing in them can be moved or replaced any more, and then only plain
+  # files of root's, as the package installs them, are read. A folder that is
+  # a link stops the script.
+  check_schema_files() {
+    for f in "$DIR" "$DIR/server" "$DIR/server/schema" "$DIR/server/schema/$1"; do
+      if [ -L "$f" ] || [ ! -d "$f" ]; then
+        echo "FAILURE: $f is not a folder"
+        exit 1
+      fi
+      chown -h root:root "$f"
+      chmod go-w "$f"
+    done
+    for f in "$DIR/server/schema/$1/removetbl.sql" "$DIR/server/schema/$1/createdb.sql"; do
+      if [ -L "$f" ] || [ ! -f "$f" ] || [ ! -O "$f" ]; then
+        echo "FAILURE: $f is not a file of root's"
+        exit 1
+      fi
+    done
+  }
+
   if [ -f ${LOCAL_CONFIG} ] && [[ -n "$($JSON services.CoAuthoring.sql)" ]]; then
     #load_db_params
     DB_HOST=$($JSON services.CoAuthoring.sql.dbHost)
@@ -324,6 +346,7 @@ if [ "$IS_UPGRADE" = "true" ]; then
 
     case $DB_TYPE in
       postgres)
+        check_schema_files postgresql
         echo -n "Trying to establish PostgreSQL connection... "
         command -v psql >/dev/null 2>&1 || { echo "PostgreSQL client not found"; exit 1; }
         if [ -n "$DB_PWD" ]; then
@@ -358,6 +381,7 @@ if [ "$IS_UPGRADE" = "true" ]; then
         ;;
 
       mysql)
+        check_schema_files mysql
         echo -n "Trying to database MySQL connection... "
         command -v mysql >/dev/null 2>&1 || { echo "MySQL client not found"; exit 1; }
         MYSQL=(mysql -h"$DB_HOST" -u"$DB_USER")
