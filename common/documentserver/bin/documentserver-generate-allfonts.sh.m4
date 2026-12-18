@@ -75,8 +75,9 @@ root_only() {
 # The largest file that is copied into the converter's folder.
 MAX_SIZE=268435456
 
-# Any failed step makes the script end with 1, so that a caller such as the
-# admin panel does not report new fonts that the converter does not have.
+# A step that fails sets this; the script then ends with exit status 1, after
+# the steps that can still run, so that callers such as the admin panel do not
+# report success.
 failed=
 
 # What is left of a run that stops early is removed: the folder of the
@@ -110,6 +111,7 @@ as_ds sh -c '
 	: > "$stage/.started"
 
 	echo -n Generating AllFonts.js, please wait...
+	status=0
 	"$dir/server/tools/allfontsgen" \
 	  --input="$dir/core-fonts" \
 	  --input="$dir/../Data/custom-fonts" \
@@ -119,15 +121,19 @@ as_ds sh -c '
 	  --selection="$stage/font_selection.bin" \
 	  --output-web="$dir/fonts" \
 	  --use-system="true" \
-	  --use-system-user-fonts="false" || exit 1
+	  --use-system-user-fonts="false" || status=1
 	# allfontsgen ends with 0 also when it could not write a file, and an old
 	# AllFonts.js must not pass for a new one: the editors load this file.
-	if [ ! -s "$web" ] || [ ! "$web" -nt "$stage/.started" ]; then
+	# find compares the times to the nanosecond; the -nt of older shells
+	# (dash 0.5.8, bash 4.4) only to the second, so a run that ends within
+	# the second it started in would fail.
+	if [ ! -s "$web" ] || [ -z "$(find -L "$web" -prune -newer "$stage/.started")" ]; then
 		echo
 		echo "$web was not written" >&2
-		exit 1
+		status=1
 	fi
 	echo Done
+	exit "$status"
 ' sh "$DIR" "$STAGE" || failed=1
 
 # ds wrote these three into its own folder. The converter reads them from its
@@ -174,9 +180,9 @@ fi
 as_ds sh -c '
 	dir=$1
 	stage=$2
-	status=0
 	bin="$dir/server/FileConverter/bin"
 	export LD_LIBRARY_PATH="$bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+	status=0
 
 	echo -n Generating presentation themes, please wait...
 	"$dir/server/tools/allthemesgen" \
@@ -225,7 +231,10 @@ if [ "$ONLYOFFICE_DATA_CONTAINER" != "true" ]; then
     supervisorctl restart docservice
     supervisorctl restart converter
   fi
-  documentserver-flush-cache.sh
+  documentserver-flush-cache.sh || failed=1
 fi
 
-[ -z "$failed" ] || exit 1
+if [ -n "$failed" ]; then
+	echo "$0: a step failed, see the messages above" >&2
+	exit 1
+fi
