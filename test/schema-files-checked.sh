@@ -39,9 +39,11 @@ mkdir -p "$stubs"
 
 # psql writes down its arguments and the content of a file given with -f;
 # mysql its arguments and what it gets on stdin. json answers with the
-# database type and nothing else.
+# database type and nothing else. When REPOINT_LINK is set, psql and mysql
+# first point that link to REPOINT_TO, as ds may do after the check.
 cat > "$stubs/psql" <<'EOF'
 #!/usr/bin/env bash
+[ -z "$REPOINT_LINK" ] || ln -sfn "$REPOINT_TO" "$REPOINT_LINK"
 echo "psql $*" >> "$CALLS"
 while [ $# -gt 0 ]; do
   if [ "$1" = -f ]; then cat -- "$2" >> "$CALLS"; fi
@@ -51,6 +53,7 @@ exit 0
 EOF
 cat > "$stubs/mysql" <<'EOF'
 #!/usr/bin/env bash
+[ -z "$REPOINT_LINK" ] || ln -sfn "$REPOINT_TO" "$REPOINT_LINK"
 echo "mysql $*" >> "$CALLS"
 [ -t 0 ] || cat >> "$CALLS"
 exit 0
@@ -101,7 +104,7 @@ code_of() {
 # the files root's as the package installs them.
 make_tree() {
   local db f
-  rm -rf "$www" "$root/elsewhere" "$root/linked"
+  rm -rf "$www" "$root/elsewhere" "$root/linked" "$root/data"
   mkdir -p "$www/server/schema/postgresql" "$www/server/schema/mysql" "$root/elsewhere"
   for db in postgresql mysql; do
     for f in removetbl createdb; do
@@ -128,7 +131,7 @@ run() {
   [ "$1" != deb ] || e="set -e"
   : > "$log"
   set +e
-  CALLS=$log STUB_DB_TYPE=$type PATH="$stubs:$PATH" bash -c "$e
+  CALLS=$log STUB_DB_TYPE=$type REPOINT_LINK=${repoint_link:-} REPOINT_TO=${repoint_to:-} PATH="$stubs:$PATH" bash -c "$e
     DIR=$www LOCAL_CONFIG=$root/local.json JSON_BIN=json JSON='json -f $root/local.json'
     PSQL='psql -q' MYSQL='mysql' CLUSTER_MODE=false DB_HOST=localhost DB_NAME=ds DB_USER=ds DB_PWD=pw
     $(code_of "$1" "$2")" < /dev/null > "$root/out" 2>&1
@@ -176,6 +179,25 @@ for how in deb rpm-post rpm apt-rpm; do
       [ "$(stat -c %U:%G "$d")" = root:root ] || error "$how $db, install folder a link: ${d#"$root"/} is not root's"
       [ -z "$(find "$d" -maxdepth 0 -perm /022)" ] || error "$how $db, install folder a link: ${d#"$root"/} is open to others"
     done
+
+    # The install folder a link of root's that leads on through a link in a
+    # folder of ds. ds points that link to its own tree after the check:
+    # psql and mysql still get the files that were checked.
+    make_tree
+    mkdir -p "$root/data" "$root/elsewhere/dstree/server/schema/$db"
+    mv "$www" "$root/linked"
+    ln -s "$root/linked" "$root/data/link"
+    ln -s "$root/data/link" "$www"
+    for f in removetbl createdb; do
+      echo "-- not the package $f" > "$root/elsewhere/dstree/server/schema/$db/$f.sql"
+    done
+    chown -hR ds:ds "$root/data" "$root/elsewhere/dstree"
+    repoint_link=$root/data/link repoint_to=$root/elsewhere/dstree run "$how" "$db"
+    [ "$status" = 0 ] || error "$how $db, link chain: exit $status: $(tail -n 3 "$root/out")"
+    grep -q "^-- package $db createdb" "$log" || error "$how $db, link chain: createdb.sql was not read"
+    if grep -q '^-- not the package' "$log"; then
+      error "$how $db, link chain: a file of ds was read: $(grep -m 1 '^-- not the package' "$log")"
+    fi
 
     # The same link, but of ds: refused.
     make_tree
