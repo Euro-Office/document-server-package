@@ -139,9 +139,18 @@ install_db() {
 # way to them are made root's and closed to others first, top down, so that
 # nothing in them can be moved or replaced any more, and then only plain files
 # of root's, as the package installs them, are read. A folder that is a link
-# stops the script.
+# stops the script, except the install folder itself when it is a link
+# of root's: then the checks start at the folder it leads to.
 check_schema_files() {
-	for f in "$DIR" "$DIR/server" "$DIR/server/schema" "$DIR/server/schema/$1"; do
+	schema_top=$DIR
+	if [ -L "$DIR" ]; then
+		if [ -z "$(find -P "$DIR" -maxdepth 0 -user root)" ]; then
+			echo "ERROR: $DIR is a link that is not root's" >&2
+			exit 1
+		fi
+		schema_top=$(CDPATH='' cd -P -- "$DIR" && pwd) || exit 1
+	fi
+	for f in "$schema_top" "$schema_top/server" "$schema_top/server/schema" "$schema_top/server/schema/$1"; do
 		if [ -L "$f" ] || [ ! -d "$f" ]; then
 			echo "ERROR: $f is not a folder" >&2
 			exit 1
@@ -149,7 +158,7 @@ check_schema_files() {
 		chown -h root:root "$f"
 		chmod go-w "$f"
 	done
-	for f in "$DIR/server/schema/$1/removetbl.sql" "$DIR/server/schema/$1/createdb.sql"; do
+	for f in "$schema_top/server/schema/$1/removetbl.sql" "$schema_top/server/schema/$1/createdb.sql"; do
 		if [ -L "$f" ] || [ ! -f "$f" ] || [ ! -O "$f" ]; then
 			echo "ERROR: $f is not a file of root's" >&2
 			exit 1
