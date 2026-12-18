@@ -95,6 +95,12 @@ jobs:
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/deb-postinst-ownership.sh
 
+      # The scripts make the schema folders root's; the cases need root and a ds account.
+      - name: Database schema files, as root with a ds account
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          sudo bash test/schema-files-checked.sh
+
       # One case of this script runs in de_DE.UTF-8.
       - name: Values from local.json in the package scripts
         run: |
