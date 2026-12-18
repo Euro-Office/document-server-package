@@ -58,6 +58,7 @@ cat > "$stubs/mysql" <<'EOF'
 #!/usr/bin/env bash
 [ -z "$REPOINT_LINK" ] || ln -sfn "$REPOINT_TO" "$REPOINT_LINK"
 echo "mysql $*" >> "$CALLS"
+echo "mysql HOME=${HOME-unset}" >> "$CALLS"
 [ -t 0 ] || cat >> "$CALLS"
 exit 0
 EOF
@@ -172,8 +173,14 @@ for how in deb rpm-post rpm apt-rpm; do
     grep -q "^-- package $db createdb" "$log" || error "$how $db, normal use: createdb.sql was not read"
     # The rpm %post takes the database server from local.json, so its mysql
     # client must not send local files to it.
-    if [ "$how" = rpm-post ] && [ "$db" = mysql ] && grep '^mysql ' "$log" | grep -qv -e ' --local-infile=0 '; then
-      error "$how $db, normal use: mysql runs without --local-infile=0"
+    if [ "$how" = rpm-post ] && [ "$db" = mysql ]; then
+      if grep '^mysql ' "$log" | grep -v '^mysql HOME=' | grep -qv -e ' --local-infile=0 '; then
+        error "$how $db, normal use: mysql runs without --local-infile=0"
+      fi
+      # Nor a password from root's ~/.my.cnf.
+      if grep '^mysql HOME=' "$log" | grep -qvx 'mysql HOME=/nonexistent'; then
+        error "$how $db, normal use: mysql runs with root's home folder"
+      fi
     fi
     # Nor may psql send it a password of root's or run root's ~/.psqlrc.
     if [ "$how" = rpm-post ] && [ "$db" = postgresql ]; then

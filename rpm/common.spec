@@ -519,8 +519,10 @@ if [ "$IS_UPGRADE" = "true" ]; then
         check_schema_files mysql
         echo -n "Trying to database MySQL connection... "
         command -v mysql >/dev/null 2>&1 || { echo "MySQL client not found"; exit 1; }
-        # The server comes from local.json: the client sends it no local files.
-        MYSQL=(mysql --local-infile=0 -h"$DB_HOST" -u"$DB_USER")
+        # The server comes from local.json: the client sends it no local files,
+        # and no password from root's ~/.my.cnf or ~/.mylogin.cnf; the
+        # settings in /etc stay.
+        MYSQL=(env HOME=/nonexistent mysql --local-infile=0 -h"$DB_HOST" -u"$DB_USER")
         if [ -n "$DB_PWD" ]; then
           MYSQL+=(-p"$DB_PWD")
         fi
