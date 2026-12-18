@@ -333,7 +333,8 @@ if [ "$IS_UPGRADE" = "true" ]; then
   # nothing in them can be moved or replaced any more, and then only plain
   # files of root's, as the package installs them, are read. A folder that is
   # a link stops the script, except the install folder itself when it is a link
-  # of root's: then the checks start at the folder it leads to.
+  # of root's: then the checks start at the folder it leads to, and the
+  # files are read from there, not through the link again.
   check_schema_files() {
     schema_top=$DIR
     if [ -L "$DIR" ]; then
@@ -409,8 +410,8 @@ if [ "$IS_UPGRADE" = "true" ]; then
           ${JSON} "this.services.CoAuthoring.sql.pgPoolExtraOptions ||= {}; this.services.CoAuthoring.sql.pgPoolExtraOptions.options = '${PGOPTIONS}'"
         fi
 
-        "${PSQL[@]}" -d "$DB_NAME" -f "$DIR/server/schema/postgresql/removetbl.sql" >/dev/null 2>&1
-        "${PSQL[@]}" -d "$DB_NAME" -f "$DIR/server/schema/postgresql/createdb.sql" >/dev/null 2>&1
+        "${PSQL[@]}" -d "$DB_NAME" -f "$schema_top/server/schema/postgresql/removetbl.sql" >/dev/null 2>&1
+        "${PSQL[@]}" -d "$DB_NAME" -f "$schema_top/server/schema/postgresql/createdb.sql" >/dev/null 2>&1
         echo "OK"
         ;;
 
@@ -427,8 +428,8 @@ if [ "$IS_UPGRADE" = "true" ]; then
         echo "OK"
 
         echo -n "Updating MYSQL database... "
-        "${MYSQL[@]}" --database="$DB_NAME" < "$DIR/server/schema/mysql/removetbl.sql"
-        "${MYSQL[@]}" --database="$DB_NAME" < "$DIR/server/schema/mysql/createdb.sql"
+        "${MYSQL[@]}" --database="$DB_NAME" < "$schema_top/server/schema/mysql/removetbl.sql"
+        "${MYSQL[@]}" --database="$DB_NAME" < "$schema_top/server/schema/mysql/createdb.sql"
         echo "OK"
         ;;
 

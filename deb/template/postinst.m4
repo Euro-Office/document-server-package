@@ -140,7 +140,8 @@ install_db() {
 # nothing in them can be moved or replaced any more, and then only plain files
 # of root's, as the package installs them, are read. A folder that is a link
 # stops the script, except the install folder itself when it is a link
-# of root's: then the checks start at the folder it leads to.
+# of root's: then the checks start at the folder it leads to, and the
+# files are read from there, not through the link again.
 check_schema_files() {
 	schema_top=$DIR
 	if [ -L "$DIR" ]; then
@@ -202,10 +203,10 @@ install_postges() {
 		fi
 
 		if [ ! $CLUSTER_MODE = true ]; then
-			$PSQL -f "$DIR/server/schema/postgresql/removetbl.sql" \
+			$PSQL -f "$schema_top/server/schema/postgresql/removetbl.sql" \
 				>/dev/null 2>&1
 		fi
-		$PSQL -f "$DIR/server/schema/postgresql/createdb.sql" \
+		$PSQL -f "$schema_top/server/schema/postgresql/createdb.sql" \
 			>/dev/null 2>&1
 }
 
@@ -230,9 +231,9 @@ install_mysql() {
 				>/dev/null 2>&1
 		fi
 		if [ ! $CLUSTER_MODE = true ]; then
-			$MYSQL $DB_NAME < "$DIR/server/schema/mysql/removetbl.sql" >/dev/null 2>&1
+			$MYSQL $DB_NAME < "$schema_top/server/schema/mysql/removetbl.sql" >/dev/null 2>&1
 		fi
-		$MYSQL $DB_NAME < "$DIR/server/schema/mysql/createdb.sql" >/dev/null 2>&1
+		$MYSQL $DB_NAME < "$schema_top/server/schema/mysql/createdb.sql" >/dev/null 2>&1
 }
 
 save_db_params(){
