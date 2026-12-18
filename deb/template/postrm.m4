@@ -1,4 +1,6 @@
 #!/bin/sh
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 # postrm script for M4_ONLYOFFICE_VALUE
 #
 # see: dh_installdeb(1)
