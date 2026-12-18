@@ -148,10 +148,14 @@ run() {
   set -e
 }
 
-# refused <how> <db> <case>: the script stopped and gave psql and mysql nothing
-# from a schema file.
+# refused <how> <db> <case> [<text>]: the script stopped and gave psql and
+# mysql nothing from a schema file, and its output holds <text>, which names
+# what stops it.
 refused() {
   [ "$status" != 0 ] || error "$1 $2, $3: the script went on"
+  if [ -n "${4:-}" ] && ! grep -qF -- "$4" "$root/out"; then
+    error "$1 $2, $3: the output does not say: $4"
+  fi
   if grep -q '^-- ' "$log"; then
     error "$1 $2, $3: a schema file was read: $(grep -m 1 '^-- ' "$log")"
   fi
@@ -244,7 +248,8 @@ for how in deb rpm-post rpm apt-rpm; do
     chown ds:ds "$root/data"
     ln -s "$root/data/real" "$www"
     run "$how" "$db"
-    refused "$how" "$db" "install folder in a folder of ds"
+    refused "$how" "$db" "install folder in a folder of ds" \
+      "$root/data must be a folder of root's that only root can write to: chown root:root \"$root/data\"; chmod go-w \"$root/data\""
     [ "$(stat -c %U:%a "$root/data/real/server")" = ds:777 ] ||
       error "$how $db, install folder in a folder of ds: the folder it led to was changed"
 
@@ -253,7 +258,8 @@ for how in deb rpm-post rpm apt-rpm; do
     chmod 777 "$root"
     run "$how" "$db"
     chmod 755 "$root"
-    refused "$how" "$db" "the folder above the install folder open to others"
+    refused "$how" "$db" "the folder above the install folder open to others" \
+      "chown root:root \"$root\"; chmod go-w \"$root\""
     [ "$(stat -c %U:%a "$www/server")" = ds:777 ] ||
       error "$how $db, the folder above open to others: the install folder was changed"
 
@@ -262,7 +268,7 @@ for how in deb rpm-post rpm apt-rpm; do
     rm -rf "$www"
     ln -s "$www" "$www"
     run "$how" "$db"
-    refused "$how" "$db" "a link that leads to itself"
+    refused "$how" "$db" "a link that leads to itself" "more than 40 links on the way"
 
     # The same link, but of ds: refused.
     make_tree
@@ -270,7 +276,7 @@ for how in deb rpm-post rpm apt-rpm; do
     ln -s "$root/linked" "$www"
     chown -h ds:ds "$www"
     run "$how" "$db"
-    refused "$how" "$db" "install folder a link of ds"
+    refused "$how" "$db" "install folder a link of ds" "the link $www must be root's: chown -h root:root \"$www\""
 
     # The folder of the database a link of ds to a folder of ds.
     make_tree
