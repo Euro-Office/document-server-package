@@ -51,7 +51,8 @@ trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 etc="$root/etc"
 
-# 3. On an upgrade, %post gives the nginx configuration back to root.
+# 3. On an upgrade, %post gives the nginx configuration back to root and
+# closes it to others.
 post_nginx=$(grep -E '^\s*find %\{_sysconfdir\}/%\{_ds_prefix\}\*/nginx ' "$spec" || true)
 if [ -z "$post_nginx" ]; then
   error "%post of $spec does not give the nginx configuration back to root"
@@ -63,15 +64,22 @@ else
     chown ds:ds "$f"
     chmod 440 "$f"
   done
+  # ds made two of its files writable for others.
+  chmod 666 "$etc/ds/nginx/ds.conf"
+  chmod 664 "$etc/ds/nginx/includes/ds-common.conf"
   touch "$root/elsewhere"
   chown ds:ds "$root/elsewhere"
+  chmod 666 "$root/elsewhere"
   ln -s "$root/elsewhere" "$etc/ds/nginx/includes/link.conf"
   bash -c "${post_nginx//%\{_sysconfdir\}\/%\{_ds_prefix\}/$etc/ds}"
   for f in "$etc/ds/nginx/ds.conf" "$etc/ds/nginx/ds-ssl.conf.tmpl" "$etc/ds/nginx/includes/ds-common.conf" \
     "$etc/ds-example/nginx/includes/ds-example.conf"; do
     [ "$(stat -c %U:%G "$f")" = root:root ] || error "still owned by $(stat -c %U:%G "$f") after %post: $f"
   done
-  [ "$(stat -c %U "$root/elsewhere")" = ds ] || error "%post followed a link in the nginx configuration"
+  while IFS= read -r f; do
+    error "still writable for others after %post: $f"
+  done < <(find "$etc" ! -type l -perm /022)
+  [ "$(stat -c %U:%a "$root/elsewhere")" = ds:666 ] || error "%post followed a link in the nginx configuration"
 fi
 
 # 4. On an upgrade, %pre makes the schema folders root's and closed to others
