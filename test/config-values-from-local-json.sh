@@ -68,7 +68,7 @@ run() {
   : > "$log"
   set +e
   CALLS=$log PATH="$root/bin:$PATH" bash -c "set -e
-    check_schema_files() { :; }
+    check_schema_files() { schema_top=\$DIR; }
     DIR=$root/www LOCAL_CONFIG=$root/local.json JSON_BIN=json JSON='json -I -q -f $root/local.json'
     PSQL='psql -q' CLUSTER_MODE=true DB_HOST=localhost DB_NAME=ds DB_USER=ds
     $2" > /dev/null 2>&1
