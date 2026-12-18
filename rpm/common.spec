@@ -535,7 +535,9 @@ case "$1" in
     rm -f $DIR/server/FileConverter/bin/font_selection.bin
     rm -f $DIR/server/FileConverter/bin/AllFonts.js
     rm -f $DIR/fonts/*
-    [ -d $DIR/sdkjs-plugins/ ] && rm -rf $DIR/sdkjs-plugins/
+    # Without a trailing slash, so that a link is removed itself and not what
+    # is in the folder it leads to.
+    [ -d "$DIR/sdkjs-plugins" ] && rm -rf -- "$DIR/sdkjs-plugins"
   ;;
   1)
     # Upgrade

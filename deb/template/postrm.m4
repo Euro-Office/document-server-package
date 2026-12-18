@@ -76,9 +76,10 @@ case "$1" in
 			rm -rf 	$APP_DIR
 		fi
 
-		# purge plugins
-		if [ -d $DIR/sdkjs-plugins/ ]; then
-			rm -rf $DIR/sdkjs-plugins/
+		# purge plugins: without a trailing slash, so that a link is removed
+		# itself and not what is in the folder it leads to
+		if [ -d "$DIR/sdkjs-plugins" ]; then
+			rm -rf -- "$DIR/sdkjs-plugins"
 		fi
     
 		db_input high M4_ONLYOFFICE_VALUE/remove-db || true
