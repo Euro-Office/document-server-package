@@ -59,6 +59,14 @@ jobs:
           sudo bash test/without-runuser.sh bash test/generate-allfonts-as-ds.sh
           sudo bash test/without-runuser.sh bash test/pluginsmanager-as-ds.sh
 
+      # The cleanups that root runs over folders of ds; the logrotate cases need logrotate.
+      - name: Cleanups in folders of ds, as root with a ds account
+        run: |
+          id ds > /dev/null 2>&1 || sudo useradd --system ds
+          [ -x /usr/sbin/logrotate ] || { sudo apt-get update && sudo apt-get install -y logrotate; }
+          sudo bash test/cleanups-as-ds.sh
+          sudo bash test/without-runuser.sh bash test/cleanups-as-ds.sh
+
       # The webroot cases need folders of root and of ds.
       - name: Let's Encrypt script, as root with a ds account
         run: |
