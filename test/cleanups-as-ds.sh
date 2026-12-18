@@ -9,7 +9,8 @@
 # through a pipe and none of the caller's other open files (3 to 9); that old
 # entries are still removed; and that when these folders are links, only what
 # ds may delete is removed. What ds cannot delete must not stop the package
-# script. The logrotate cases need logrotate.
+# script, and the package scripts empty the cache only after they have given
+# the data folder to ds. The logrotate cases need logrotate.
 set -eu
 # -P: the tree is found also when the script is called through a linked
 # folder. CDPATH is cleared so that the relative cd stays in this tree.
@@ -152,6 +153,14 @@ for script in deb/template/postinst.m4 rpm/common.spec; do
     continue
   fi
   block=$(printf '%s\n' "$block" | sed "s|/var/lib/%{_ds_prefix}|$lib|g")
+
+  # The cache is emptied after the data folder is given to ds, so that ds can
+  # empty all of it, also what an older version left there as root.
+  owner=$(grep -n -m 1 -E '^[[:space:]]*chown (ds:ds -R "\$APP_DIR"|-R ds:ds %\{_localstatedir\}/lib/%\{_ds_prefix\})$' "$script" | cut -d: -f1)
+  cache=$(grep -n -m 1 -E '^[[:space:]]*CACHE_PATH=' "$script" | cut -d: -f1)
+  if [ -z "$owner" ] || [ "$cache" -lt "$owner" ]; then
+    error "$script: the cache is emptied before the data folder is given to ds"
+  fi
   run_block() {
     APP_DIR="$lib" PATH="$stubs:$PATH" bash -e -c "$block" < "$root/input" > "$root/block.out" 2>&1 \
       3< "$root/input" 4< "$root/input" 5< "$root/input" 6< "$root/input" 7< "$root/input" 8< "$root/input" 9< "$root/input" ||

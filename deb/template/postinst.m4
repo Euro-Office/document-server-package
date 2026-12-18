@@ -459,6 +459,9 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 			echo Done
 		fi
 
+		chown ds:ds -R "$APP_DIR"
+		chown ds:ds -R "$APP_DIR-example"
+
 		#Deleting the cache left before updating the document server (Bug #60628)
 		# The cache belongs to ds, so ds empties it, in a session of its own,
 		# with its input from /dev/null, its output passed on through a pipe and
@@ -484,8 +487,6 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 		find -H "$LOG_DIR" -mindepth 1 -maxdepth 1 ! -type d -exec chown -h root:root {} +
 		find -H "$LOG_DIR" -mindepth 1 -maxdepth 1 -type d -exec chown -R ds:ds {} +
 		chown ds:ds -R "$LOG_DIR-example"
-		chown ds:ds -R "$APP_DIR"
-		chown ds:ds -R "$APP_DIR-example"
 
 		if [ -d /etc/M4_DS_PREFIX/supervisor ]; then
 			rm -rf /etc/M4_DS_PREFIX*/supervisor
