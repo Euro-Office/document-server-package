@@ -9,6 +9,7 @@ on:
       - 'Makefile'
       - '*.m4'
       - 'combine-modifications.sh'
+      - 'common/**/systemd/**'
       - 'deb/**'
       - 'rpm/**'
       - 'exe/**'
@@ -22,6 +23,7 @@ on:
       - 'Makefile'
       - '*.m4'
       - 'combine-modifications.sh'
+      - 'common/**/systemd/**'
       - 'deb/**'
       - 'rpm/**'
       - 'exe/**'
@@ -43,3 +45,5 @@ jobs:
         run: test/licence-metadata.sh
       - name: Check the deb/rpm service restart loops
         run: test/service-scripts.sh
+      - name: Check the ds-* unit ordering
+        run: test/unit-order.sh
