@@ -9,6 +9,7 @@ on:
       - 'Makefile'
       - '*.m4'
       - 'combine-modifications.sh'
+      - 'common/**/nginx/**'
       - 'common/**/systemd/**'
       - 'deb/**'
       - 'rpm/**'
@@ -23,6 +24,7 @@ on:
       - 'Makefile'
       - '*.m4'
       - 'combine-modifications.sh'
+      - 'common/**/nginx/**'
       - 'common/**/systemd/**'
       - 'deb/**'
       - 'rpm/**'
@@ -65,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the rpm Requires resolve
+      - name: Check the rpm Requires resolve and nginx serves the server
         env:
           IMAGE: ${{ matrix.image }}
         run: test/rpm-distros.sh "$IMAGE"

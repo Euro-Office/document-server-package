@@ -23,8 +23,6 @@ path = [
     "common/documentserver/bin/documentserver-static-gzip.sh.m4",
     "common/documentserver/bin/documentserver-update-securelink.sh.m4",
     "common/documentserver/logrotate/ds.conf.m4",
-    "common/documentserver/nginx/ds-ssl.conf.tmpl.m4",
-    "common/documentserver/nginx/ds.conf.tmpl.m4",
     "common/documentserver/nginx/includes/ds-adminpanel.conf.m4",
     "common/documentserver/nginx/includes/ds-common.conf.m4",
     "common/documentserver/nginx/includes/ds-letsencrypt.conf.m4",
@@ -56,6 +54,8 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 [[annotations]]
 path = [
     "common/documentserver/bin/documentserver-generate-allfonts.sh.m4",
+    "common/documentserver/nginx/ds-ssl.conf.tmpl.m4",
+    "common/documentserver/nginx/ds.conf.tmpl.m4",
     "common/documentserver/nginx/includes/ds-docservice.conf.m4",
     "common/documentserver/systemd/ds-adminpanel.service.m4",
     "common/documentserver/systemd/ds-converter.service.m4",
