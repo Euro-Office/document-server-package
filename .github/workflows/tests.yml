@@ -39,6 +39,9 @@ jobs:
       - name: Font script, as a normal user
         run: bash test/generate-allfonts-as-ds.sh
 
+      - name: Admin panel saves fonts where the font script reads them
+        run: bash test/adminpanel-fonts-path.sh
+
       # The generators run as ds when root runs the script; these cases need both.
       - name: Font script, as root with a ds account
         run: |
