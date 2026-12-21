@@ -29,7 +29,6 @@ path = [
     "common/documentserver/nginx/includes/ds-common.conf.m4",
     "common/documentserver/nginx/includes/ds-letsencrypt.conf.m4",
     "common/documentserver/nginx/includes/http-common.conf.m4",
-    "common/documentserver/systemd/ds-adminpanel.service.m4",
     "common/documentserver/systemd/ds-converter.service.m4",
     "common/documentserver/systemd/ds-docservice.service.m4",
     "common/documentserver/systemd/ds-metrics.service.m4",
@@ -60,6 +59,7 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 path = [
     "common/documentserver/bin/documentserver-generate-allfonts.sh.m4",
     "common/documentserver/nginx/includes/ds-docservice.conf.m4",
+    "common/documentserver/systemd/ds-adminpanel.service.m4",
     "deb/template/control.m4",
     "deb/template/copyright.m4",
     "deb/template/postinst.m4",
