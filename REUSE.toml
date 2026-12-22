@@ -11,7 +11,6 @@ path = [
     "apt-rpm/vars.spec",
     "common/documentserver-example/nginx/includes/ds-example.conf.m4",
     "common/documentserver-example/systemd/ds-example.service.m4",
-    "common/documentserver/bin/documentserver-flush-cache.sh.m4",
     "common/documentserver/bin/documentserver-jwt-status.sh.m4",
     "common/documentserver/bin/documentserver-letsencrypt.ps1",
     "common/documentserver/bin/documentserver-log-rotate.ps1",
@@ -48,6 +47,7 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 [[annotations]]
 path = [
     "apt-rpm/bin/documentserver-configure.sh.m4",
+    "common/documentserver/bin/documentserver-flush-cache.sh.m4",
     "common/documentserver/bin/documentserver-generate-allfonts.sh.m4",
     "common/documentserver/bin/documentserver-letsencrypt.sh.m4",
     "common/documentserver/bin/documentserver-pluginsmanager.sh.m4",
