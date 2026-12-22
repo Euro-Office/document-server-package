@@ -125,6 +125,23 @@ if [ "$(id -u)" != "0" ]; then
   chmod 755 "$(dirname "$api")"; chmod 644 "$api"
 fi
 
+# Without an api.js.gz in a folder read-only for its owner, as the image has it.
+# On gVisor rm -f fails there also for the missing file; this rm does the same.
+if [ "$(id -u)" != "0" ] || [ -n "$as_root_with_ds" ]; then
+  printf '#!/bin/sh\nfor f; do case $f in -*) ;; *) [ -w "$(dirname "$f")" ] || { echo "rm: cannot remove $f: Permission denied" >&2; exit 1; } ;; esac; done\nexec "%s" "$@"\n' \
+    "$(command -v rm)" > "$root/bin/rm"
+  chmod +x "$root/bin/rm"
+  rm -f "$conf" "$api" "$api.gz"; echo old > "$api"
+  [ -z "$as_root_with_ds" ] || chown ds "$api"
+  chmod 555 "$(dirname "$api")"
+  if run -h abc -r false && grep -q '1.2.3-abc' "$api" && [ "$(stat -c %a "$(dirname "$api")")" = "555" ]; then
+    echo "ok   no api.js.gz in a read-only folder: file written, folder kept closed"
+  else
+    echo "::error::no api.js.gz in a read-only folder not handled"; fail=1
+  fi
+  chmod 755 "$(dirname "$api")"; rm -f "$root/bin/rm"
+fi
+
 # As root with a ds account, api.js is written as ds: when it is a link to a
 # file of another user, that file keeps its content.
 if [ -n "$as_root_with_ds" ]; then
