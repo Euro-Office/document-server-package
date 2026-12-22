@@ -54,7 +54,8 @@ clean_ds_files() {
 	  rm -f /etc/nginx/conf.d/ds.conf
     fi
 
-	service nginx reload >/dev/null 2>&1
+	# nginx may already be stopped or uninstalled.
+	service nginx reload >/dev/null 2>&1 || true
 }
 
 case "$1" in
