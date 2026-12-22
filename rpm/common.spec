@@ -302,7 +302,7 @@ if [ "$IS_UPGRADE" = "true" ]; then
       postgres)
         echo -n "Trying to establish PostgreSQL connection... "
         command -v psql >/dev/null 2>&1 || { echo "PostgreSQL client not found"; exit 1; }
-        CONNECTION_PARAMS="-h$DB_HOST -U$DB_USER -w"
+        CONNECTION_PARAMS="-h$DB_HOST${DB_PORT:+ -p$DB_PORT} -U$DB_USER -w"
         if [ -n "$DB_PWD" ]; then
           export PGPASSWORD=$DB_PWD
         fi
@@ -327,7 +327,7 @@ if [ "$IS_UPGRADE" = "true" ]; then
       mysql)
         echo -n "Trying to database MySQL connection... "
         command -v mysql >/dev/null 2>&1 || { echo "MySQL client not found"; exit 1; }
-        MYSQL="mysql -h$DB_HOST -u$DB_USER"
+        MYSQL="mysql -h$DB_HOST${DB_PORT:+ -P$DB_PORT} -u$DB_USER"
         if [ -n "$DB_PWD" ]; then
           MYSQL="$MYSQL -p$DB_PWD"
         fi
