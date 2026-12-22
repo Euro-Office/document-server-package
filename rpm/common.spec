@@ -289,7 +289,10 @@ if [ "$IS_UPGRADE" = "true" ]; then
     ${JSON} -I -q -e "if(this.services.CoAuthoring.secret.browser.string===undefined)this.services.CoAuthoring.secret.browser.string = '${JWT_SECRET}'"
   fi
 
-  if [ -f ${LOCAL_CONFIG} ] && [[ -n "$($JSON services.CoAuthoring.sql)" ]]; then
+  # Both packages are registered here. Only reset the schema if the version or release changed.
+  if ! rpm -q --qf '%%{VERSION}-%%{RELEASE}\n' %{name} | grep -Fvxq '%{version}-%{release}'; then
+    echo "Keeping existing database tables on reinstall"
+  elif [ -f ${LOCAL_CONFIG} ] && [[ -n "$($JSON services.CoAuthoring.sql)" ]]; then
     #load_db_params
     DB_HOST=$($JSON services.CoAuthoring.sql.dbHost)
     DB_NAME=$($JSON services.CoAuthoring.sql.dbName)
