@@ -210,6 +210,17 @@ as_ds sh -c '
 	  "$dir"/sdkjs/common/Images/*.gz \
 	  "$dir/sdkjs/slide/themes/themes.js.gz"
 
+	# If nginx serves precompressed files (documentserver-static-gzip.sh), compress
+	# the regenerated ones again; otherwise nginx compresses every font per request.
+	if grep -qs "^[[:space:]]*gzip_static on" /etc/M4_DS_PREFIX/nginx/includes/ds-docservice.conf; then
+		find "$dir/fonts" -type f ! -name "*.*" -print0 \
+		  | xargs -0 -r -P "$(nproc)" -n 16 gzip -kf9 || status=1
+		gzip -kf9 \
+		  "$dir/sdkjs/common/AllFonts.js" \
+		  "$dir"/sdkjs/common/Images/*.bin \
+		  "$dir/sdkjs/slide/themes/themes.js" || status=1
+	fi
+
 	if [ -e "$stage/.closed" ]; then
 		chmod -R a-w "$dir/sdkjs" "$dir/fonts"
 	fi

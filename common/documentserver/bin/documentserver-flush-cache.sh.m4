@@ -110,6 +110,16 @@ as_ds sh -c '
 	exit 1
 }
 
+# nginx gzip_static serves a .gz as long as it exists, even if the original was
+# edited afterwards. Drop the stale ones so edited files are served fresh.
+# -execdir runs in the folder find is in and passes ./name, so ds cannot make this
+# root script delete elsewhere by swapping a folder for a link meanwhile.
+find /var/www/M4_DS_PREFIX -xdev -type f -name '*.gz' -execdir sh -c '
+	for GZ; do
+		[ "${GZ%.gz}" -nt "$GZ" ] && rm -f -- "$GZ"
+	done
+' sh {} +
+
 if [ "$RESTART_CONDITION" != "false" ]; then
     if (pgrep -x "systemd" > /dev/null) && systemctl is-active --quiet nginx; then
         systemctl reload nginx
