@@ -113,6 +113,16 @@ else
   echo "::error::stale api.js.gz kept"; fail=1
 fi
 
+# A .gz older than its original would be served instead of it; the others stay.
+web="$root/www/web-apps"
+echo new > "$web/edited.css"; echo old > "$web/edited.css.gz"; touch -d 2020-01-01 "$web/edited.css.gz"
+echo same > "$web/kept.js"; echo same > "$web/kept.js.gz"; touch -r "$web/kept.js" "$web/kept.js.gz"
+if run -h abc -r false && [ ! -e "$web/edited.css.gz" ] && [ -e "$web/kept.js.gz" ]; then
+  echo "ok   stale .gz removed, current one kept"
+else
+  echo "::error::wrong .gz files removed"; fail=1
+fi
+
 # The same with the folder read-only for its owner, as the rpm installs it.
 if [ "$(id -u)" != "0" ]; then
   rm -f "$conf" "$api"; : > "$api.gz"; echo old > "$api"; chmod 440 "$api"; chmod 555 "$(dirname "$api")"
