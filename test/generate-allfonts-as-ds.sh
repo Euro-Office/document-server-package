@@ -50,6 +50,7 @@ for a in "\$@"; do
     --selection=*) sel=\${a#*=} ;;
     --images=*) img=\${a#*=} ;;
     --output-web=*) out=\${a#*=} ;;
+    --replacements=*) rep=\${a#*=} ;;
   esac
 done
 echo web-fonts > "\$web"
@@ -58,6 +59,7 @@ echo selection > "\$sel"
 echo fonts-log > "\$(dirname "\$sel")/fonts.log"
 echo thumb > "\$img/fonts_thumbnail.png"
 echo font > "\$out/000"
+[ ! -e "\$rep" ] || cat "\$rep" > "\$img/replacements"
 # Marker files make the stub leave a link, a pipe or a larger file among its outputs.
 [ ! -e "$root/link-stage" ] || ln -sf "$root/root-only" "\$(dirname "\$sel")/fonts.log"
 [ ! -e "$root/big-stage" ] || echo fonts-log-0 > "\$(dirname "\$sel")/fonts.log"
@@ -148,6 +150,19 @@ fi
 if ls -A "$bin" | grep -q '^\.'; then bad "temporary files left in the converter's folder"; else ok "no temporary files left"; fi
 if [ -z "$(find "$www" -name '*.gz')" ]; then ok "old .gz files removed"; else bad "old .gz files kept: $(find "$www" -name '*.gz')"; fi
 if [ "$(stages)" = "$stages_before" ]; then ok "the generators' folder was removed"; else bad "a folder of the generators was left in /tmp"; fi
+
+# The list of font replacements next to custom-fonts reaches allfontsgen, which
+# reads it as ds. It is optional: the plain run above had none.
+if [ -e "$www/sdkjs/common/Images/replacements" ]; then bad "font replacements without a list"; fi
+echo "Garamond = EB Garamond" > "$root/Data/font-replacements.txt"
+chmod 600 "$root/Data/font-replacements.txt"
+reset
+if run && [ "$(cat "$www/sdkjs/common/Images/replacements" 2> /dev/null)" = "Garamond = EB Garamond" ]; then
+  ok "the list of font replacements is passed to allfontsgen"
+else
+  bad "allfontsgen did not get Data/font-replacements.txt"
+fi
+rm -f "$root/Data/font-replacements.txt" "$www/sdkjs/common/Images/replacements"
 
 # A generator fails: the run fails too, so that the admin panel reports it.
 reset

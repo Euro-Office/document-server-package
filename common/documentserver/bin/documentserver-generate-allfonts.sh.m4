@@ -113,6 +113,7 @@ as_ds sh -c '
 	"$dir/server/tools/allfontsgen" \
 	  --input="$dir/core-fonts" \
 	  --input="$dir/../Data/custom-fonts" \
+	  --replacements="$dir/../Data/font-replacements.txt" \
 	  --allfonts-web="$web" \
 	  --allfonts="$stage/AllFonts.js" \
 	  --images="$dir/sdkjs/common/Images" \
