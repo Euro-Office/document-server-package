@@ -109,11 +109,18 @@ as_ds sh -c '
 	web="$dir/sdkjs/common/AllFonts.js"
 	: > "$stage/.started"
 
+	# allfontsgen takes a list it cannot read for a missing one. Only a warning:
+	# the fonts are still needed, and containers do not start when this fails.
+	list="$dir/../Data/font-replacements.txt"
+	if [ -e "$list" ] && [ ! -r "$list" ]; then
+		echo "$list cannot be read by $(id -un), no font replacements are used" >&2
+	fi
+
 	echo -n Generating AllFonts.js, please wait...
 	"$dir/server/tools/allfontsgen" \
 	  --input="$dir/core-fonts" \
 	  --input="$dir/../Data/custom-fonts" \
-	  --replacements="$dir/../Data/font-replacements.txt" \
+	  --replacements="$list" \
 	  --allfonts-web="$web" \
 	  --allfonts="$stage/AllFonts.js" \
 	  --images="$dir/sdkjs/common/Images" \

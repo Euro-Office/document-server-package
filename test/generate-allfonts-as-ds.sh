@@ -162,6 +162,20 @@ if run && [ "$(cat "$www/sdkjs/common/Images/replacements" 2> /dev/null)" = "Gar
 else
   bad "allfontsgen did not get Data/font-replacements.txt"
 fi
+rm -f "$www/sdkjs/common/Images/replacements"
+
+# A list that ds cannot read must not go unnoticed, but the fonts are still made.
+# root can read every file, so this needs the switch to ds.
+if [ -n "$as_root_with_ds" ]; then
+  reset
+  chown root:root "$root/Data/font-replacements.txt"
+  if out=$(PATH="$root/stubs:$PATH" timeout 120 sh "$script" true 2>&1 < "$input") \
+     && [ -s "$bin/AllFonts.js" ] && echo "$out" | grep -q "font-replacements.txt cannot be read by ds"; then
+    ok "warns about a list of font replacements that ds cannot read"
+  else
+    bad "no warning about an unreadable list of font replacements: $out"
+  fi
+fi
 rm -f "$root/Data/font-replacements.txt" "$www/sdkjs/common/Images/replacements"
 
 # A generator fails: the run fails too, so that the admin panel reports it.
