@@ -38,6 +38,7 @@ case "${!#}" in
   *secret.browser.string) printf '%s\n' "$STUB_BROWSER" ;;
   *sql.type) printf '%s\n' "$STUB_DB_TYPE" ;;
   *sql.dbHost) printf '%s\n' "$STUB_DB_HOST" ;;
+  *sql.dbPort) printf '%s\n' "${STUB_DB_PORT:-}" ;;
   *sql.dbUser) printf '%s\n' "$STUB_DB_USER" ;;
   *sql.dbPass) printf '%s\n' "$STUB_DB_PWD" ;;
   *sql.dbName) printf '%s\n' "$STUB_DB_NAME" ;;
@@ -180,7 +181,7 @@ if [ -z "$db" ]; then
   error "rpm %post database: code not found"
 else
   for type in postgres mysql; do
-    STUB_DB_TYPE=$type STUB_DB_HOST="h9x -x" STUB_DB_USER="u9x -x" STUB_DB_PWD="p9x -x" STUB_DB_NAME="n9x -x" \
+    STUB_DB_TYPE=$type STUB_DB_HOST="h9x -x" STUB_DB_PORT="o9x -x" STUB_DB_USER="u9x -x" STUB_DB_PWD="p9x -x" STUB_DB_NAME="n9x -x" \
       STUB_OPTIONS="-c search_path=good_schema" run "rpm %post $type" \
       "JSON='json -f $root/local.json'; mkdir -p $root/www/server/schema/mysql; touch $root/www/server/schema/mysql/{removetbl,createdb}.sql
 $db"
@@ -189,8 +190,8 @@ $db"
     [ "$type" = postgres ] || { client=mysql; calls=3; }
     [ "$(grep -c "^$client " "$log")" = "$calls" ] || error "rpm %post $type: $calls $client calls expected, got $(grep -c "^$client " "$log")"
     grep "^$client " "$log" | while IFS= read -r line; do
-      for arg in "<-hh9x -x>" "<-Uu9x -x>"; do
-        [ "$type" = postgres ] || arg=${arg/<-U/<-u}
+      for arg in "<-hh9x -x>" "<-po9x -x>" "<-Uu9x -x>"; do
+        [ "$type" = postgres ] || { arg=${arg/<-U/<-u}; arg=${arg/<-p/<-P}; }
         case "$line" in *"$arg"*) ;; *) echo "::error::rpm %post $type: $arg is not one argument in: $line" ;; esac
       done
       if [ "$type" = mysql ]; then
@@ -207,6 +208,17 @@ $db"
       cat "$root/db-errors"
       fail=1
     fi
+  done
+
+  # Without a port in local.json the clients use their default: no port option.
+  for type in postgres mysql; do
+    STUB_DB_TYPE=$type STUB_DB_HOST=localhost STUB_DB_USER=ds STUB_DB_PWD="" STUB_DB_NAME=ds \
+      STUB_OPTIONS="" run "rpm %post $type" \
+      "JSON='json -f $root/local.json'; mkdir -p $root/www/server/schema/mysql; touch $root/www/server/schema/mysql/{removetbl,createdb}.sql
+$db"
+    [ "$status" = 0 ] || error "rpm %post $type without a port: exit $status"
+    grep -q "^\(psql\|mysql\) " "$log" || error "rpm %post $type without a port: no client call"
+    ! grep "^\(psql\|mysql\) " "$log" | grep -qi "<-p" || error "rpm %post $type: port option without a port in local.json"
   done
 
   # A database name that psql or mysql would read as an option or as
