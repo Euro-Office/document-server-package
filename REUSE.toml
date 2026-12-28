@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: Euro-Office contributors
+
+version = 1
+
+# Files that can't hold our notice (.ps1, .hcl, .cfg, .m4, .spec, .iss, bake Dockerfiles): unchanged upstream
+[[annotations]]
+path = [
+    "apt-rpm/bin/documentserver-configure.sh.m4",
+    "apt-rpm/package.spec.m4",
+    "apt-rpm/requires.spec",
+    "apt-rpm/vars.spec",
+    "common/documentserver-example/nginx/includes/ds-example.conf.m4",
+    "common/documentserver-example/systemd/ds-example.service.m4",
+    "common/documentserver/bin/documentserver-flush-cache.sh.m4",
+    "common/documentserver/bin/documentserver-jwt-status.sh.m4",
+    "common/documentserver/bin/documentserver-letsencrypt.ps1",
+    "common/documentserver/bin/documentserver-letsencrypt.sh.m4",
+    "common/documentserver/bin/documentserver-log-rotate.ps1",
+    "common/documentserver/bin/documentserver-pluginsmanager.sh.m4",
+    "common/documentserver/bin/documentserver-prepare4shutdown.ps1",
+    "common/documentserver/bin/documentserver-prepare4shutdown.sh.m4",
+    "common/documentserver/bin/documentserver-static-gzip.sh.m4",
+    "common/documentserver/bin/documentserver-update-securelink.sh.m4",
+    "common/documentserver/logrotate/ds.conf.m4",
+    "common/documentserver/nginx/ds-ssl.conf.tmpl.m4",
+    "common/documentserver/nginx/ds.conf.tmpl.m4",
+    "common/documentserver/nginx/includes/ds-adminpanel.conf.m4",
+    "common/documentserver/nginx/includes/ds-common.conf.m4",
+    "common/documentserver/nginx/includes/ds-letsencrypt.conf.m4",
+    "common/documentserver/nginx/includes/http-common.conf.m4",
+    "common/documentserver/systemd/ds-adminpanel.service.m4",
+    "common/documentserver/systemd/ds-converter.service.m4",
+    "common/documentserver/systemd/ds-docservice.service.m4",
+    "common/documentserver/systemd/ds-metrics.service.m4",
+    "deb/template/changelog.m4",
+    "deb/template/config.m4",
+    "deb/template/package.dirs.m4",
+    "deb/template/package.install.m4",
+    "deb/template/package.links.m4",
+    "deb/template/postrm.m4",
+    "deb/template/prerm.m4",
+    "deb/template/templates.m4",
+    "exe/admin.iss",
+    "exe/common.iss",
+    "exe/defines.iss",
+    "exe/example.iss",
+    "exe/prerequisites.iss",
+    "exe/products.iss",
+    "rpm/bin/documentserver-configure.sh.m4",
+    "rpm/vars.spec",
+    "variables.m4",
+]
+SPDX-FileCopyrightText = "Ascensio System SIA"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# Upstream files the stamp has no comment style for (.m4, .spec): changed by us, our notice added by hand (`dnl`, `#`)
+# aggregate: REUSE keeps Ascensio's copyright next to the in-file notice
+[[annotations]]
+path = [
+    "common/documentserver/bin/documentserver-generate-allfonts.sh.m4",
+    "common/documentserver/nginx/includes/ds-docservice.conf.m4",
+    "deb/template/control.m4",
+    "deb/template/copyright.m4",
+    "deb/template/postinst.m4",
+    "deb/template/rules.m4",
+    "rpm/common.spec",
+    "rpm/package.spec.m4",
+    "rpm/requires.spec",
+]
+SPDX-FileCopyrightText = ["Ascensio System SIA", "Euro-Office contributors"]
+SPDX-License-Identifier = "AGPL-3.0-only"
+precedence = "aggregate"
+
+# Files that can't hold our notice (.ps1, .hcl, .cfg, .m4, .spec, .iss, bake Dockerfiles): ours
+[[annotations]]
+path = [
+    "NOTICE.m4",
+    "common/documentserver/bin/documentserver-restart.sh.m4",
+]
+SPDX-FileCopyrightText = "Euro-Office contributors"
+SPDX-License-Identifier = "AGPL-3.0-only"

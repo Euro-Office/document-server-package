@@ -1,10 +1,12 @@
 Defaults:ds env_reset,secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 Defaults:ds !requiretty
 
+# Only the calls the admin panel makes. "" means no arguments at all: what ds
+# passes to a script that root runs must not be free text.
 Cmnd_Alias DS_ROOT_SCRIPTS = \
   /usr/bin/documentserver-letsencrypt.sh *, \
-  /usr/bin/documentserver-generate-allfonts.sh *, \
-  /usr/bin/documentserver-flush-cache.sh *, \
+  /usr/bin/documentserver-generate-allfonts.sh true, \
+  /usr/bin/documentserver-flush-cache.sh "", \
   /usr/bin/documentserver-restart.sh ""
 
 ds ALL=(root) NOPASSWD: DS_ROOT_SCRIPTS

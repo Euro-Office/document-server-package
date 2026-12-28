@@ -1,4 +1,6 @@
 #!/bin/bash
+dnl SPDX-FileCopyrightText: Euro-Office contributors
+dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 # postinst script for M4_ONLYOFFICE_VALUE
 #
 # see: dh_installdeb(1)
@@ -268,7 +270,7 @@ setup_nginx(){
 	  cp -f ${DS_CONF}.tmpl ${DS_CONF}
 	  
 	  # generate secure link
-	  [ -z "$DS_DOCKER_INSTALLATION" ] && documentserver-update-securelink.sh -s $(tr -dc A-Za-z0-9 </dev/urandom | head -c 20) -r false
+	  [ -z "$DS_DOCKER_INSTALLATION" ] && documentserver-update-securelink.sh -r false
   elif ! grep -q secure_link_secret $DS_CONF; then
 	  sed '/server_tokens/a \ \ set $secure_link_secret verysecretstring;' -i $DS_CONF
   fi
@@ -366,6 +368,20 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 		chown ds:ds -R "$DIR"*
 		# set up read-only access to prevent modification ds's home directory
 		chmod a-w -R "$DIR"*
+		# what the root owned scripts in /usr/bin run stays owned by root: the
+		# blanket chown above hands everything under here to ds, and the owner of
+		# a program is one chmod away from replacing what root will execute.  The
+		# directories count as much as the files: chmod a-w does not hold against
+		# the owner of a directory, who can make it writable again, and a ds
+		# writable directory lets ds swap out x2t no matter who owns the file in it.
+		# That goes for every directory on the way down, not only the last one:
+		# in a ds owned server/ ds can rename the root owned tools/ aside and put
+		# its own in its place.  Only the directories themselves change owner, what
+		# is in them keeps its owner.
+		for f in "$DIR" "$DIR"*/server "$DIR"*/server/FileConverter "$DIR"*/npm "$DIR"*/server/tools "$DIR"*/server/tools/* "$DIR"*/server/FileConverter/bin "$DIR"*/server/FileConverter/bin/x2t "$DIR"*/server/FileConverter/bin/*.so* "$DIR"*/npm/json
+		do
+			if [ -e "$f" ]; then chown root:root "$f"; fi
+		done
 		chown ds:ds "$CONF_DIR"/*.json
 
 		getent group onlyoffice >/dev/null && { DATA_OWNER="onlyoffice:onlyoffice"; usermod -aG onlyoffice ds; } || DATA_OWNER="ds:ds"
@@ -377,7 +393,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 
 		# generate allfonts.js, thumbnail and cache_tag
 		if [ -z "$DS_DOCKER_INSTALLATION" ]; then
-			documentserver-generate-allfonts.sh true
+			documentserver-generate-allfonts.sh true || echo "Generating the fonts failed, run documentserver-generate-allfonts.sh again" >&2
 			documentserver-flush-cache.sh -r false
 		fi
 
@@ -414,9 +430,11 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 				fi
 			done
 			
-			for SVC in ds-example ifelse('M4_DS_ADMINPANEL_ENABLE','1',`ds-adminpanel',`'); do
+			for SVC in ds-metrics ds-example ifelse('M4_DS_ADMINPANEL_ENABLE','1',`ds-adminpanel',`'); do
 				if [ -e /usr/lib/systemd/system/$SVC.service ]; then
-					systemctl is-active --quiet "$SVC" && systemctl restart "$SVC"
+					if systemctl is-active --quiet "$SVC" || systemctl is-enabled --quiet "$SVC"; then
+						systemctl restart "$SVC"
+					fi
 				fi
 			done
 
@@ -430,7 +448,7 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 	;;
 	
 	triggered)
-		documentserver-generate-allfonts.sh true
+		documentserver-generate-allfonts.sh true || echo "Generating the fonts failed, run documentserver-generate-allfonts.sh again" >&2
 		documentserver-flush-cache.sh
 	;;
 	
