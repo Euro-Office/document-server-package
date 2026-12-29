@@ -9,6 +9,8 @@ on:
       - 'Makefile'
       - '*.m4'
       - 'combine-modifications.sh'
+      - 'common/**/nginx/**'
+      - 'common/**/systemd/**'
       - 'deb/**'
       - 'rpm/**'
       - 'exe/**'
@@ -22,6 +24,8 @@ on:
       - 'Makefile'
       - '*.m4'
       - 'combine-modifications.sh'
+      - 'common/**/nginx/**'
+      - 'common/**/systemd/**'
       - 'deb/**'
       - 'rpm/**'
       - 'exe/**'
@@ -43,3 +47,27 @@ jobs:
         run: test/licence-metadata.sh
       - name: Check the deb/rpm service restart loops
         run: test/service-scripts.sh
+      - name: Check the ds-* unit ordering
+        run: test/unit-order.sh
+
+  rpm-distros:
+    name: rpm on ${{ matrix.image }}
+    # GitHub-hosted: the check runs the distro images in Docker
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - fedora:latest
+          - almalinux:9
+          - almalinux:10
+          - opensuse/leap:16.0
+          - registry.suse.com/bci/bci-base:16.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the rpm Requires resolve and nginx serves the server
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: test/rpm-distros.sh "$IMAGE"
