@@ -27,6 +27,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: DEB reinstall and upgrade
+        run: bash test/deb-reinstall.sh
+
       - name: Cache flush script, as a normal user
         run: bash test/flush-cache-arguments.sh
 
