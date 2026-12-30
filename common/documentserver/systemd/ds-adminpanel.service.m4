@@ -2,7 +2,7 @@ dnl SPDX-FileCopyrightText: Euro-Office contributors
 dnl Modified by Euro-Office contributors, see MODIFICATIONS.txt
 [Unit]
 Description=Docs Admin Panel
-After=network.target syslog.target redis-server.service redis.service valkey.service valkey@default.service postgresql.service mariadb.service mysql.service mysqld.service rabbitmq-server.service
+After=network.target syslog.target redis-server.service redis.service valkey.service valkey@default.service postgresql.service postgresql-13.service postgresql-14.service postgresql-15.service postgresql-16.service postgresql-17.service postgresql-18.service postgresql-19.service mariadb.service mysql.service mysqld.service rabbitmq-server.service
 Wants=redis-server.service
 
 [Service]
