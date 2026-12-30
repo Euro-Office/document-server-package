@@ -12,7 +12,7 @@ for s in ds-docservice ds-converter ds-adminpanel; do
   unit=common/documentserver/systemd/$s.service
   make -s -B "$unit" >/dev/null
   after=" $(sed -n 's/^After=//p' "$unit") "
-  for dep in postgresql mariadb mysql mysqld rabbitmq-server redis-server redis valkey valkey@default; do
+  for dep in postgresql postgresql-{13..19} mariadb mysql mysqld rabbitmq-server redis-server redis valkey valkey@default; do
     [[ "$after" == *" $dep.service "* ]] || { echo "::error::$s is not ordered after $dep.service"; fail=1; }
   done
 done
