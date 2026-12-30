@@ -94,6 +94,22 @@ echo cache > "$www/sdkjs/word/sdk-all.cache"
 [ ! -e "$root/cache-fails" ] || exit 1
 exit 0
 EOF
+# The json tool of the packages, when JSON_TOOL is its path, or else a script that
+# does the same for "-f FILE -e CODE KEY", the way the font script calls it.
+mkdir -p "$www/npm" "$root/etc"
+if [ -n "${JSON_TOOL:-}" ]; then
+  cp "$JSON_TOOL" "$www/npm/json"
+else
+  cat > "$www/npm/json" <<'EOF'
+#!/usr/bin/env node
+const [, , f, file, e, code, key] = process.argv;
+if (f !== '-f' || e !== '-e') throw new Error('unexpected arguments');
+const value = JSON.parse(require('fs').readFileSync(file, 'utf8'));
+new Function(code).call(value);
+if (value[key] !== undefined) console.log(value[key]);
+EOF
+fi
+chmod 755 "$www/npm/json"
 for stub in pgrep systemctl supervisorctl; do
   printf '#!/bin/sh\nexit 1\n' > "$root/stubs/$stub"
 done
@@ -101,7 +117,7 @@ printf '#!/bin/sh\n[ ! -e "%s" ] || exit 1\n' "$root/flush-fails" > "$root/stubs
 chmod 755 "$tools"/* "$bin/x2t" "$root/stubs"/*
 
 script="$root/generate-allfonts.sh"
-sed -e "s|/var/www/M4_DS_PREFIX|$www|g" \
+sed -e "s|/var/www/M4_DS_PREFIX|$www|g" -e "s|/etc/M4_DS_PREFIX|$root/etc|g" \
   common/documentserver/bin/documentserver-generate-allfonts.sh.m4 > "$script"
 chmod 755 "$script"
 # The same script with a size limit of 10 bytes for the converter's files.
@@ -160,32 +176,75 @@ if ls -A "$bin" | grep -q '^\.'; then bad "temporary files left in the converter
 if [ -z "$(find "$www" -name '*.gz')" ]; then ok "old .gz files removed"; else bad "old .gz files kept: $(find "$www" -name '*.gz')"; fi
 if [ "$(stages)" = "$stages_before" ]; then ok "the generators' folder was removed"; else bad "a folder of the generators was left in /tmp"; fi
 
-# The list of font replacements next to custom-fonts reaches allfontsgen, which
-# reads it as ds. It is optional: the plain run above had none.
-if [ -e "$www/sdkjs/common/Images/replacements" ]; then bad "font replacements without a list"; fi
-echo "Garamond = EB Garamond" > "$root/Data/font-replacements.txt"
-chmod 600 "$root/Data/font-replacements.txt"
+# The font replacements are a setting. allfontsgen, which runs as ds, gets them as
+# lines in a file of its own run. Without the setting the list is empty.
+passed() { sed "/^#/d" "$www/sdkjs/common/Images/replacements" 2> /dev/null; }
+setting() { printf '{"services": {}, "fonts": {"replacements": %s}}\n' "$2" > "$1"; }
+two=$(printf 'Garamond = EB Garamond\nÆrø = A = B')
+if [ -n "$(passed)" ]; then bad "font replacements without the setting"; fi
+setting "$root/Data/runtime.json" '[{"font": "Garamond", "replacement": "EB Garamond"}, {"font": "Ærø", "replacement": "A = B"}]'
+chmod 600 "$root/Data/runtime.json"
 reset
-if run && [ "$(cat "$www/sdkjs/common/Images/replacements" 2> /dev/null)" = "Garamond = EB Garamond" ]; then
-  ok "the list of font replacements is passed to allfontsgen"
+if run && [ "$(passed)" = "$two" ]; then
+  ok "the font replacements in runtime.json are passed to allfontsgen"
 else
-  bad "allfontsgen did not get Data/font-replacements.txt"
+  bad "allfontsgen did not get the font replacements of runtime.json: $(passed)"
 fi
-rm -f "$www/sdkjs/common/Images/replacements"
 
-# A list that ds cannot read must not go unnoticed, but the fonts are still made.
+# runtime.json comes before local.json, also with an empty list. local.json
+# counts when runtime.json has no list or is not there.
+setting "$root/etc/local.json" '[{"font": "Consolas", "replacement": "Liberation Mono"}]'
+reset
+if run && [ "$(passed)" = "$two" ]; then ok "runtime.json comes before local.json"; else bad "local.json came before runtime.json: $(passed)"; fi
+setting "$root/Data/runtime.json" '[]'
+reset
+if run && [ -z "$(passed)" ]; then ok "an empty list in runtime.json comes before local.json too"; else bad "an empty list in runtime.json did not count: $(passed)"; fi
+echo '{"services": {}}' > "$root/Data/runtime.json"
+reset
+if run && [ "$(passed)" = "Consolas = Liberation Mono" ]; then ok "local.json counts when runtime.json has no list"; else bad "the list of local.json was not used: $(passed)"; fi
+rm -f "$root/Data/runtime.json"
+reset
+if run && [ "$(passed)" = "Consolas = Liberation Mono" ]; then ok "local.json counts without runtime.json"; else bad "the list of local.json was not used without runtime.json: $(passed)"; fi
+
+# The admin panel shows the list of local.json for these too.
+for none in '{"fonts": null}' '{"fonts": false}' '{"fonts": ""}' '{"fonts": {"replacements": null}}' '[]'; do
+  echo "$none" > "$root/Data/runtime.json"
+  reset
+  if run && [ "$(passed)" = "Consolas = Liberation Mono" ]; then ok "local.json counts when runtime.json is $none"; else bad "the list of local.json was not used with $none: $(passed)"; fi
+done
+
+# What is not a list is an empty one, and an item that a line cannot hold is left
+# out: a line break would add a replacement that the admin panel does not show.
+for empty in '"Garamond = EB Garamond"' '{"font": "Garamond", "replacement": "EB Garamond"}' 7; do
+  setting "$root/Data/runtime.json" "$empty"
+  reset
+  if run && [ -z "$(passed)" ]; then ok "not a list: $empty"; else bad "used as a list: $empty: $(passed)"; fi
+done
+setting "$root/Data/runtime.json" '[null, "a", {"font": "A"}, {"font": 3, "replacement": "B"}, {"font": "A", "replacement": "B\nC = D"},
+  {"font": "A\u0085", "replacement": "B\u0085C"}, {"font": "A\ud83d", "replacement": "\ude00B"}, {"font": "#A", "replacement": "B"}, {"font": "A=B", "replacement": "C"}, {"font": " - ", "replacement": "B"},
+  {"font": "A", "replacement": ""}, {"font": "\u2003Garamond\ufeff", "replacement": "\u00a0EB Garamond\n"}]'
+reset
+if run && [ "$(passed)" = "Garamond = EB Garamond" ]; then ok "items that a line cannot hold are left out"; else bad "wrong items: $(passed)"; fi
+
+# Settings that cannot be read must not go unnoticed, but the fonts are still
+# made, with the list of local.json.
+warned() {
+  out=$(PATH="$root/stubs:$PATH" timeout 120 sh "$script" true 2>&1 < "$input") \
+    && [ -s "$bin/AllFonts.js" ] && [ "$(passed)" = "Consolas = Liberation Mono" ] \
+    && echo "$out" | grep -q "/Data/runtime.json cannot be read by"
+}
+echo '{"fonts": ' > "$root/Data/runtime.json"
+reset
+if warned; then ok "warns about a runtime.json that is no JSON"; else bad "no warning about a broken runtime.json: $out"; fi
 # root can read every file, so this needs the switch to ds.
 if [ -n "$as_root_with_ds" ]; then
+  setting "$root/Data/runtime.json" '[{"font": "Garamond", "replacement": "EB Garamond"}]'
   reset
-  chown root:root "$root/Data/font-replacements.txt"
-  if out=$(PATH="$root/stubs:$PATH" timeout 120 sh "$script" true 2>&1 < "$input") \
-     && [ -s "$bin/AllFonts.js" ] && echo "$out" | grep -q "font-replacements.txt cannot be read by ds"; then
-    ok "warns about a list of font replacements that ds cannot read"
-  else
-    bad "no warning about an unreadable list of font replacements: $out"
-  fi
+  chown root:root "$root/Data/runtime.json"
+  chmod 600 "$root/Data/runtime.json"
+  if warned; then ok "warns about a runtime.json that ds cannot read"; else bad "no warning about an unreadable runtime.json: $out"; fi
 fi
-rm -f "$root/Data/font-replacements.txt" "$www/sdkjs/common/Images/replacements"
+rm -f "$root/Data/runtime.json" "$root/etc/local.json" "$www/sdkjs/common/Images/replacements"
 
 # A generator that fails: the run ends with a failure, the steps after it still ran.
 for step in fontsgen themes:plain themes:ios themes:android cache; do

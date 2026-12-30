@@ -97,6 +97,27 @@ STAGE=$(as_ds mktemp -d /tmp/allfonts.XXXXXXXX) || {
 	exit 1
 }
 
+# The setting fonts.replacements is a list of {"font": ..., "replacement": ...}.
+# This makes one "font = replacement" per line of it, for the json tool. A list
+# also has a comment line, so that an empty list differs from no list. Items that
+# a line cannot hold are left out, as in the admin panel, see getList() in
+# AdminPanel/server/sources/routes/fonts/replacements.js of the server.
+REPLACEMENTS_JS='
+	var list = (this.fonts || {}).replacements;
+	if (list !== undefined && list !== null) {
+		this.lines = "# font = replacement";
+		(Array.isArray(list) ? list : []).forEach(function (item) {
+			if (!item || typeof item.font !== "string" || typeof item.replacement !== "string") return;
+			var font = item.font.trim(), replacement = item.replacement.trim();
+			if (!/[^-, ]/.test(font) || !/[^-, ]/.test(replacement)) return;
+			if (/^#|=/.test(font) || /[\p{Cc}\p{Cs}]/u.test(font + " " + replacement)) return;
+			this.lines += "\n" + font + " = " + replacement;
+		}, this);
+	} else {
+		delete this.lines;
+	}
+'
+
 # The packages leave sdkjs and fonts read-only for their owner. ds opens them for
 # the run and closes them again afterwards.
 # shellcheck disable=SC2016
@@ -110,12 +131,22 @@ as_ds sh -c '
 	web="$dir/sdkjs/common/AllFonts.js"
 	: > "$stage/.started"
 
-	# allfontsgen takes a list it cannot read for a missing one. Only a warning:
-	# the fonts are still needed, and containers do not start when this fails.
-	list="$dir/../Data/font-replacements.txt"
-	if [ -e "$list" ] && [ ! -r "$list" ]; then
-		echo "$list cannot be read by $(id -un), no font replacements are used" >&2
-	fi
+	# allfontsgen gets the font replacements as a file in the folder of this run.
+	# runtime.json, where the admin panel keeps its settings, comes before
+	# local.json, as it does for the services. They also go on without a file that
+	# cannot be read. Only a warning: the fonts are still needed, and containers do
+	# not start when this fails.
+	list="$stage/replacements"
+	: > "$list"
+	for config in "$dir/../Data/runtime.json" "$3"; do
+		[ -e "$config" ] || continue
+		if ! lines=$("$dir/npm/json" -f "$config" -e "$4" lines 2> /dev/null); then
+			echo "$config cannot be read by $(id -un), its font replacements are not used" >&2
+		elif [ -n "$lines" ]; then
+			printf "%s\n" "$lines" > "$list"
+			break
+		fi
+	done
 
 	echo -n Generating AllFonts.js, please wait...
 	status=0
@@ -142,7 +173,7 @@ as_ds sh -c '
 	fi
 	echo Done
 	exit "$status"
-' sh "$DIR" "$STAGE" || failed=1
+' sh "$DIR" "$STAGE" "/etc/M4_DS_PREFIX/local.json" "$REPLACEMENTS_JS" || failed=1
 
 # ds wrote these three into its own folder. The converter reads them from its
 # folder, which belongs to root, so root copies them there, but only while no
