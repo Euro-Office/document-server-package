@@ -33,6 +33,11 @@ JSON_EXAMPLE="$JSON_BIN -I -q -f ${EXAMPLE_CONFIG}"
 
 OLD_VERSION="$2"
 
+# On configure, dpkg supplies the last successfully configured package version.
+is_reinstall() {
+	[ -n "$OLD_VERSION" ] && [ "$OLD_VERSION" = "M4_PACKAGE_VERSION" ]
+}
+
 DB_TYPE=""
 DB_HOST=""
 DB_PORT=""
@@ -161,7 +166,7 @@ install_postges() {
 			$JSON -e "this.services.CoAuthoring.sql.pgPoolExtraOptions ||= {}; this.services.CoAuthoring.sql.pgPoolExtraOptions.options = '${PGOPTIONS}'"
 		fi
 
-		if [ ! $CLUSTER_MODE = true ]; then
+		if [ "$CLUSTER_MODE" = false ] && ! is_reinstall; then
 			$PSQL -f "$DIR/server/schema/postgresql/removetbl.sql" \
 				>/dev/null 2>&1
 		fi
@@ -188,7 +193,7 @@ install_mysql() {
 				DEFAULT CHARACTER SET utf8 DEFAULT COLLATE utf8_general_ci;" \
 				>/dev/null 2>&1
 		fi
-		if [ ! $CLUSTER_MODE = true ]; then
+		if [ "$CLUSTER_MODE" = false ] && ! is_reinstall; then
 			$MYSQL $DB_NAME < "$DIR/server/schema/mysql/removetbl.sql" >/dev/null 2>&1
 		fi
 		$MYSQL $DB_NAME < "$DIR/server/schema/mysql/createdb.sql" >/dev/null 2>&1
@@ -404,9 +409,11 @@ ifelse('M4_DS_ADMINPANEL_ENABLE','1',`mkdir -p "$LOG_DIR/adminpanel"
 			echo Done
 		fi
 
-		#Deleting the cache left before updating the document server (Bug #60628)
+		# Clear stale files (Bug #60628) unless they belong to a same-version reinstall.
 		CACHE_PATH="${APP_DIR}/App_Data/cache/files/data"
-		[ -d "${CACHE_PATH}" ] && rm -rf "${CACHE_PATH}"/*
+		if ! is_reinstall && [ -d "$CACHE_PATH" ]; then
+			rm -rf "$CACHE_PATH"/*
+		fi
 
 		chown ds:ds -R "$LOG_DIR"
 		chown ds:ds -R "$LOG_DIR-example"
