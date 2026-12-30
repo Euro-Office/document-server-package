@@ -250,6 +250,7 @@ chown -R ds:ds %{_localstatedir}/lib/%{_ds_prefix}-example
 %endif
 
 IS_UPGRADE="false"
+IS_REINSTALL="false"
 
 case "$1" in
   1)
@@ -289,9 +290,10 @@ if [ "$IS_UPGRADE" = "true" ]; then
     ${JSON} -I -q -e "if(this.services.CoAuthoring.secret.browser.string===undefined)this.services.CoAuthoring.secret.browser.string = '${JWT_SECRET}'"
   fi
 
-  # Both packages are registered here. Only reset the schema if the version or release changed.
+  # Both packages are registered here. Keep pending changes and their files together.
   if ! rpm -q --qf '%%{VERSION}-%%{RELEASE}\n' %{name} | grep -Fvxq '%{version}-%{release}'; then
-    echo "Keeping existing database tables on reinstall"
+    IS_REINSTALL="true"
+    echo "Keeping existing database tables and cached files on reinstall"
   elif [ -f ${LOCAL_CONFIG} ] && [[ -n "$($JSON services.CoAuthoring.sql)" ]]; then
     #load_db_params
     DB_HOST=$($JSON services.CoAuthoring.sql.dbHost)
@@ -375,9 +377,11 @@ if [ "%{DS_PLUGIN_INSTALLATION}" = "true" ]; then
   echo Done
 fi
 
-#Deleting the cache left before updating the document server (Bug #60628)
+# Clear stale files on install or upgrade (Bug #60628), but not on reinstall.
 CACHE_PATH="/var/lib/%{_ds_prefix}/App_Data/cache/files/data"
-[ -d "${CACHE_PATH}" ] && rm -rf "${CACHE_PATH}"/*
+if [ "$IS_REINSTALL" = "false" ] && [ -d "${CACHE_PATH}" ]; then
+  rm -rf "${CACHE_PATH}"/*
+fi
 
 # check whethere enabled
 shopt -s nocasematch
