@@ -87,7 +87,9 @@ as_ds() {
 
 # Writes into the existing file, so that it keeps its owner and mode. Where the
 # file or its folder is read-only for its owner, as the rpm installs them, ds
-# opens it for the moment it takes.
+# opens it for the moment it takes. Without an api.js.gz the folder stays closed
+# and rm does not run: gVisor, which some container platforms run on, refuses to
+# remove even a missing file from a folder that is not writable.
 # shellcheck disable=SC2016
 as_ds sh -c '
 	dir=$(dirname "$1")
@@ -101,7 +103,7 @@ as_ds sh -c '
 		chmod u+w "$1" && locked=1
 	fi
 	sed "s/{{HASH_POSTFIX}}/$2/g" "$1.tpl" > "$1" || status=1
-	rm -f "$1.gz" || status=1
+	[ ! -e "$1.gz" ] || rm -f "$1.gz" || status=1
 	[ -z "$locked" ] || chmod u-w "$1"
 	[ -z "$closed" ] || chmod u-w "$dir"
 	exit "$status"
