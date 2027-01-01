@@ -39,6 +39,13 @@ if ! awk '/^%files/{p=1; next} /^%pre/{p=0} p' "$spec" |
   error "the database schema folder is not root owned with all in it in %files of $spec"
 fi
 
+# 3. ds may run the json tool, with which the font script reads the font
+# replacements as ds, but not change it: root runs it too.
+if ! awk '/^%files/{p=1; next} /^%pre/{p=0} p' "$spec" |
+  grep -q -E '^%attr\(755, root, root\) %\{_localstatedir\}/www/%\{_ds_prefix\}/npm/json$'; then
+  error "npm/json is not root owned with mode 755 in %files of $spec"
+fi
+
 if [ "$(id -u)" != "0" ] || ! id ds > /dev/null 2>&1; then
   echo "skip: the %post cases need root and a ds account"
   exit "$fail"
@@ -51,7 +58,7 @@ trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
 etc="$root/etc"
 
-# 3. On an upgrade, %post gives the nginx configuration back to root and
+# 4. On an upgrade, %post gives the nginx configuration back to root and
 # closes it to others.
 post_nginx=$(grep -E '^\s*find %\{_sysconfdir\}/%\{_ds_prefix\}\*/nginx ' "$spec" || true)
 if [ -z "$post_nginx" ]; then
@@ -82,7 +89,7 @@ else
   [ "$(stat -c %U:%a "$root/elsewhere")" = ds:666 ] || error "%post followed a link in the nginx configuration"
 fi
 
-# 4. On an upgrade, %pre makes the schema folders root's and closed to others
+# 5. On an upgrade, %pre makes the schema folders root's and closed to others
 # and deletes the schema files that root reads, also one that is still open
 # for writing. It leaves a folder that is a link as it is.
 www="$root/www"

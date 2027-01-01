@@ -159,7 +159,7 @@ rm -rf "%{buildroot}"
 %defattr(440, ds, ds, 555)
 %{_localstatedir}/www/%{_ds_prefix}*/*
 
-%attr(550, root, root) %{_localstatedir}/www/%{_ds_prefix}/npm/json
+%attr(755, root, root) %{_localstatedir}/www/%{_ds_prefix}/npm/json
 %attr(550, ds, ds) %{_localstatedir}/www/%{_ds_prefix}/server/DocService/docservice
 %attr(550, ds, ds) %{_localstatedir}/www/%{_ds_prefix}/server/FileConverter/converter
 %attr(550, ds, ds) %{_localstatedir}/www/%{_ds_prefix}/server/FileConverter/bin/docbuilder
