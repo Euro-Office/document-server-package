@@ -12,6 +12,7 @@ set -eu
 cd "$(dirname "$0")/.."
 make -B deb/build/debian/copyright
 copyright=deb/build/debian/copyright
+grep -qxF "Upstream-Contact: Euro-Office <euro-office-team@proton.me>" "$copyright" || { echo "::error::debian/copyright lacks the team support mail"; exit 1; }
 if grep -nF 'Product logo' "$copyright"; then
   echo "::error::the dropped logo term is back in debian/copyright"
   exit 1

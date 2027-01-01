@@ -16,7 +16,7 @@ PRODUCT_SHORT_NAME_LOW = $(shell echo $(PRODUCT_SHORT_NAME) | tr A-Z a-z)
 PUBLISHER_NAME ?= Euro-Office
 PUBLISHER_URL ?= http://github.com/euro-office
 SUPPORT_URL ?= http://github.com/euro-office
-SUPPORT_MAIL ?= support@euro-office.com
+SUPPORT_MAIL ?= euro-office-team@proton.me
 
 PRODUCT_VERSION ?= 0.0.0
 BUILD_NUMBER ?= 0
